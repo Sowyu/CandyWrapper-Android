@@ -47,6 +47,34 @@ class RenderTest {
     }
 
     @Test
+    fun countsTheLinesEachHunkSkips() {
+        val text = """
+            diff --git a/greet.ts b/greet.ts
+            --- a/greet.ts
+            +++ b/greet.ts
+            @@ -3,3 +3,3 @@
+             a
+            -b
+            +B
+             c
+            @@ -21,2 +21,2 @@ export function wave() {
+             d
+            -e
+            +E
+            diff --git a/new.ts b/new.ts
+            --- /dev/null
+            +++ b/new.ts
+            @@ -0,0 +1,1 @@
+            +x
+        """.trimIndent()
+        val (greet, added) = UnifiedDiff.parse(text)
+        assertEquals(2, UnifiedDiff.unmodifiedBefore(greet.lines, 0))
+        assertEquals(15, UnifiedDiff.unmodifiedBefore(greet.lines, 5))
+        assertEquals(0, UnifiedDiff.unmodifiedBefore(greet.lines, 1))
+        assertEquals(0, UnifiedDiff.unmodifiedBefore(added.lines, 0))
+    }
+
+    @Test
     fun linesDiffKeepsCommonLines() {
         val lines = UnifiedDiff.lines("a\nb\nc", "a\nB\nc\nd")
         assertEquals("a,-b,+B,c,+d", lines.joinToString(",") {

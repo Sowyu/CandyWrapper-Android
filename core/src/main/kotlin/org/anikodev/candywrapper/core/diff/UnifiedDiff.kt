@@ -106,6 +106,21 @@ object UnifiedDiff {
     }
 
     const val MAX_LINES = 400
+
+    /**
+     * The lines the hunk header at [index] skips, for the Mac's "N unmodified lines" separator: the gap
+     * between the last numbered line before it (0 at the top) and the first after it, on the old side,
+     * or the new side for a hunk that only adds. 0 when nothing is skipped or [index] is no hunk.
+     */
+    fun unmodifiedBefore(lines: List<DiffLine>, index: Int): Int {
+        if (lines.getOrNull(index)?.kind != LineKind.HUNK) return 0
+        fun gap(side: (DiffLine) -> Int): Int? {
+            val next = lines.subList(index + 1, lines.size).firstOrNull { side(it) > 0 }?.let(side) ?: return null
+            val prev = lines.subList(0, index).lastOrNull { side(it) > 0 }?.let(side) ?: 0
+            return (next - prev - 1).coerceAtLeast(0)
+        }
+        return gap { it.oldLine } ?: gap { it.newLine } ?: 0
+    }
 }
 
 /**
