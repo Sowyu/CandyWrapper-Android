@@ -24,6 +24,8 @@ import org.anikodev.candywrapper.core.sync.Commands
 import org.anikodev.candywrapper.core.sync.Delivery
 import org.anikodev.candywrapper.core.sync.ThreadProjection
 import org.anikodev.candywrapper.core.sync.UploadedAttachment
+import org.anikodev.candywrapper.core.sync.VcsRef
+import org.anikodev.candywrapper.core.sync.WorkspaceChoice
 
 class ComposerTest {
     private fun json(s: String) = WireJson.parseToJsonElement(s) as JsonObject
@@ -221,6 +223,29 @@ class ComposerTest {
         assertEquals(PullRequestBadge(4, "u4", "draft", 2), two)
         assertEquals("PR #4 · Draft", two!!.label)
         assertEquals(PullRequestBadge(9, "u9", null), badge(""""branchPullRequest":{"projectId":"p","repository":"o/r","number":9,"url":"u9"}"""))
+    }
+
+    @Test
+    fun aNewThreadLaunchesInAWorktreeOrOnABranch() {
+        // Recorded shape (protocol.md 9.2): local refs only, the checked-out one with its worktree path.
+        val refs = VcsRef.parse(json("""{"refs":[
+            {"name":"feature","current":false,"isDefault":false,"worktreePath":"/w/feature"},
+            {"name":"origin/main","isRemote":true,"current":false,"isDefault":false,"worktreePath":null},
+            {"name":"main","current":true,"isDefault":true,"worktreePath":"/repo"}],
+            "isRepo":true,"hasPrimaryRemote":false,"nextCursor":null,"totalCount":3}"""))
+        assertEquals(listOf("main", "feature"), refs.map { it.name })
+        assertNull(WorkspaceChoice.Local.strategy())
+        assertEquals(json("""{"type":"root","branch":"main"}"""), WorkspaceChoice.Branch(refs[0], "/repo/").strategy())
+        assertEquals(json("""{"type":"existing_worktree","worktreePath":"/w/feature","branch":"feature"}"""), WorkspaceChoice.Branch(refs[1], "/repo").strategy())
+        assertEquals(json("""{"type":"worktree","baseRef":"main"}"""), WorkspaceChoice.Worktree("main").strategy())
+        assertEquals(json("""{"cwd":"/repo","refKind":"local","limit":100}"""), Commands.listRefs("/repo"))
+
+        val launch = Commands.launchThread("t", "p", ModelSelection("claudeAgent", "m"), "full-access", "default",
+            WorkspaceChoice.Worktree("main").strategy()!!, "Fix the build\nthen test", messageId = "msg")
+        assertEquals(json("""{"threadId":"t","creationSource":"mobile","projectId":"p","title":"Fix the build","generateTitle":true,
+            "modelSelection":{"instanceId":"claudeAgent","model":"m"},"runtimeMode":"full-access","interactionMode":"default",
+            "workspaceStrategy":{"type":"worktree","baseRef":"main"},
+            "initialMessage":{"messageId":"msg","text":"Fix the build\nthen test","attachments":[]}}"""), JsonObject(launch.filterKeys { it != "commandId" }))
     }
 
     @Test
