@@ -283,8 +283,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
 
     var viewing by remember(threadId) { mutableStateOf<ViewerState?>(null) }
     val images = remember(session, threadId) { SessionImages(graph.images, session, threadId) { items, index -> viewing = ViewerState(items, index) } }
+    val headerExtras = rememberHeaderExtras(session, threadId, state, summary, shell, openChild)
 
-    CompositionLocalProvider(LocalImages provides images) { Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalImages provides images, LocalHeaderExtras provides headerExtras) { Box(Modifier.fillMaxSize()) {
         ThreadView(
             title = state.title ?: summary?.title ?: "Thread",
             project = project,

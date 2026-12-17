@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -177,17 +178,35 @@ fun latestDiff(items: List<TimelineItem>): DiffTotals? {
 
 /**
  * Redesign's header pill (DitherHeaderPillView), adapted to a phone that has no tab band: one slim
- * frosted pill at the header's right holding the last run's diff totals, which open the diff, and the
- * thread's ⋯ actions. The Mac's cost, terminal and right panel controls have no data or panel here.
+ * frosted pill at the header's right holding the thread's cost at API prices, the agent image
+ * gallery's toggle, the last run's diff totals, which open the diff, and the thread's ⋯ actions. The
+ * cost and the gallery come from [LocalHeaderExtras]; the Mac's terminal and right panel controls
+ * have no panel here.
  */
 @Composable
 fun HeaderPill(diff: DiffTotals?, onDiff: (DiffTotals) -> Unit, actions: @Composable () -> Unit) {
+    val extras = LocalHeaderExtras.current
+    val s = extras?.extras?.state?.collectAsState()?.value
+    HeaderPill(diff, onDiff, HeaderExtrasView(s?.cost, s?.images.orEmpty(), s?.unseen == true), extras, actions = actions)
+}
+
+/** The pill from plain state. */
+@Composable
+fun HeaderPill(
+    diff: DiffTotals?,
+    onDiff: (DiffTotals) -> Unit,
+    view: HeaderExtrasView,
+    extras: HeaderExtras?,
+    actions: @Composable () -> Unit,
+) {
     val c = Candy.colors
     val shape = RoundedCornerShape(Radius.md)
     Row(
         Modifier.padding(end = 8.dp).height(36.dp).floating(shape).padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        view.cost?.takeIf { it.shows }?.let { cost -> CostFigure(cost) { extras?.extras?.costOpened() } }
+        HeaderGallery(view, extras)
         if (diff != null && (diff.additions > 0 || diff.deletions > 0)) {
             val tnum = CandyType.xsMedium.merge(TextStyle(fontFeatureSettings = "tnum"))
             Row(
