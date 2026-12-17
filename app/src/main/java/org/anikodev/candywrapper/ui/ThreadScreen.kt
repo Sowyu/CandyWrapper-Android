@@ -489,7 +489,6 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 onScanWorkspace = session::refreshWorkspace,
                 footer = {
                     val env by session.env.collectAsStateWithLifecycle()
-                    DeviceRow(env.label, live)
                     if (strip.visible && !stashOpen) {
                         SubagentWaitingPill(strip, openChild, if (live && state.stoppableRunId != null) ({ act("Stopping") { thread.stop() } }) else null)
                     } else if (summary?.pill == StatusPill.WAITING) {
@@ -500,6 +499,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                             }
                         }
                     }
+                    DeviceRow(env.label, live)
                 },
             )
         }
@@ -644,18 +644,9 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
     // Redesign's frosted composer and pills blur the thread as it scrolls under them.
     Box(Modifier.fillMaxSize().backdropSource()) {
         LazyColumn(
-            Modifier.fillMaxSize()
-                // Rows fade out over the last stretch above the screen's edge instead of being cut.
-                // The offscreen layer only redraws when the list does.
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    val fade = TimelineEndFade.toPx()
-                    drawRect(
-                        Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height - fade, endY = size.height),
-                        blendMode = BlendMode.DstIn,
-                    )
-                },
+            // Rows fade out just above the composer instead of being cut at its edge; the last 8 dp
+            // of the fade sits under the composer's rounded top.
+            Modifier.fillMaxSize().bottomFade(TimelineEndFade, lift = (bottomInset - 8.dp).coerceAtLeast(0.dp)),
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 16.dp + bottomInset),

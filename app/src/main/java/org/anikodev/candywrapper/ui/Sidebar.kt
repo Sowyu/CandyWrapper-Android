@@ -131,7 +131,8 @@ fun SidebarPanel(
         }
         ConnectionAlerts(current, environments, actions)
         if (c.redesign && orchestrator != null) OrchestratorRow(orchestrator, actions)
-        Box(Modifier.weight(1f)) {
+        // Rows fade into the footer instead of stopping at a hard line.
+        Box(Modifier.weight(1f).bottomFade(SidebarEndFade)) {
             when {
                 archived.open -> ArchivedRows(archived, now, openKey, menuFor, { menuFor = it }, actions, ::row) { t -> Menu(t, SidebarSection.ACTIVE) }
                 data == null -> Unit

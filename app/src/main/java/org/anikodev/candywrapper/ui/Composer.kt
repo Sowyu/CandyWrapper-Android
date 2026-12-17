@@ -107,7 +107,7 @@ data class PickedFile(val uri: Uri, val name: String, val mimeType: String, val 
 }
 
 /** The composer's menus. */
-enum class Picker { MODEL, ACCESS, SEND }
+enum class Picker { MODEL, ACCESS, SEND, ATTACH }
 
 /** T3's runtime mode labels and descriptions (the access mode picker). */
 fun runtimeModeLabel(mode: String) = when (mode) {
@@ -379,9 +379,16 @@ fun Composer(
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     val canAttach = connected && busy == null && locked == null
-                    IconButton(Icons.Image, "Attach images", enabled = canAttach, size = 18.dp, onClick = onAttach)
-                    if (onAttachFiles != null) IconButton(Icons.Paperclip, "Attach files", enabled = canAttach, size = 18.dp, onClick = onAttachFiles)
-                    if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", enabled = canAttach, size = 18.dp, onClick = onMic)
+                    // T3 mobile's one "+" (ComposerAttachmentMenu): Photo Library and Choose Files.
+                    Box {
+                        IconButton(Icons.Plus, "Attach", enabled = canAttach, size = 18.dp) {
+                            if (onAttachFiles == null) onAttach() else menu = Picker.ATTACH
+                        }
+                        Menu(menu == Picker.ATTACH, { menu = null }, side = MenuSide.ABOVE, minWidth = 200.dp) {
+                            MenuItem("Photo Library", Icons.Image) { menu = null; onAttach() }
+                            onAttachFiles?.let { MenuItem("Choose Files", Icons.Paperclip) { menu = null; it() } }
+                        }
+                    }
                     if (onStash != null) StashButton(stashCount, canStash, locked == null, onStash, onOpenStash)
                     if (compact) {
                         if (settings.interactionMode == "plan" && onTogglePlan != null) PlanToggle(true, locked == null, onTogglePlan)
@@ -420,6 +427,7 @@ fun Composer(
                     else -> SendFace.SEND
                 }
                 val stop = face == SendFace.STOP
+                if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", enabled = connected && busy == null && locked == null, size = 18.dp, onClick = onMic)
                 Box {
                     SendButton(face, canSend, onClick = if (stop) onStop else onSend, onLongClick = if (onQueue != null && !stop && !editingQueued && canSend) ({ menu = Picker.SEND }) else null)
                     Menu(menu == Picker.SEND, { menu = null }, side = MenuSide.ABOVE, alignEnd = true, minWidth = 240.dp) {

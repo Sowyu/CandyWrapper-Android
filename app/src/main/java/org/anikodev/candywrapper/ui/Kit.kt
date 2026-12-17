@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -880,3 +881,18 @@ val BottomInsets: WindowInsets
     @Composable get() = WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)
 
 val ScreenPadding = PaddingValues(horizontal = 16.dp)
+
+/**
+ * Content fades out over [fade] instead of being cut, ending [lift] above the bottom edge, where a
+ * footer or the composer sits over it. The offscreen layer redraws only when the content does.
+ */
+fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val end = size.height - lift.toPx()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = end - fade.toPx(), endY = end),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }

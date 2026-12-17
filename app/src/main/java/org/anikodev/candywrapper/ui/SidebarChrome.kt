@@ -337,3 +337,6 @@ fun PullRequestChip(pr: PullRequestBadge, modifier: Modifier = Modifier, size: a
         Txt(if (pr.count > 1) "+${pr.count}" else "#${pr.number}", if (size > 12.dp) CandyType.sm else CandyType.xxs, tone, maxLines = 1)
     }
 }
+
+/** How far the sidebar's rows fade before the footer. */
+val SidebarEndFade = 32.dp

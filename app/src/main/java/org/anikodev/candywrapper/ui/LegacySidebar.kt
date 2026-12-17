@@ -101,7 +101,8 @@ fun LegacySidebarPanel(
         Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(if (archived.open) "Archived" else "Projects", CandyType.xsMedium, c.sidebarMutedForeground, modifier = Modifier.weight(1f))
         }
-        Box(Modifier.weight(1f)) {
+        // Rows fade into the footer instead of stopping at a hard line.
+        Box(Modifier.weight(1f).bottomFade(SidebarEndFade)) {
             when {
                 archived.open && archived.error != null -> SidebarNote(archived.error, "Retry") { actions.toggleArchived(); actions.toggleArchived() }
                 archived.open && archived.model == null -> SidebarNote("Loading archived threads")

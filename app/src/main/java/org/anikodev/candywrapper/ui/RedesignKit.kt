@@ -137,24 +137,24 @@ fun WaitingPill(label: String, menu: @Composable (open: Boolean, close: () -> Un
 }
 
 /**
- * Capy's machine row under the composer (DitherDeviceRowView): a frosted pill with the laptop glyph,
- * the computer's name, muted, and its connection dot. The Mac's Worktree/Local half and its menu need
- * the checkout, which the phone does not read, so the machine stands alone.
+ * Capy's machine row under the composer (DitherDeviceRowView): a frosted pill with the laptop glyph
+ * and the computer's name, at the row's right end. The glyph carries the connection, green while
+ * connected and muted otherwise, where the Mac draws a separate dot. The Mac's Worktree/Local half and
+ * its menu need the checkout, which the phone does not read, so the machine stands alone.
  */
 @Composable
 fun RowScope.DeviceRow(machine: String, live: Boolean) {
     val c = Candy.colors
     val shape = RoundedCornerShape(Radius.md)
-    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
         Row(
             Modifier.height(Pill.height).floating(shape).padding(horizontal = 10.dp)
                 .semantics { contentDescription = "$machine, ${if (live) "connected" else "not connected"}" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Laptop, c.mutedForeground, 14.dp)
-            Txt(machine, CandyType.sm, c.secondaryLabel, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-            StatusDot(if (live) c.success else c.mutedForeground, size = 7.dp)
+            Icon(Icons.Laptop, if (live) c.success else c.mutedForeground, 14.dp)
+            Txt(machine, CandyType.sm, if (live) c.secondaryLabel else c.mutedForeground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
         }
     }
 }
