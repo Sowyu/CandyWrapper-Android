@@ -54,6 +54,7 @@ object Icons {
     val ChevronUp by stroke("chevronUp", "m18 15-6-6-6 6")
     val ChevronsUpDown by stroke("chevronsUpDown", "m7 15 5 5 5-5", "m7 9 5-5 5 5")
     val CircleAlert by stroke("circleAlert", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M12 8L12 12", "M12 16L12.01 16")
+    val CircleStop by stroke("circleStop", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z")
     val CircleCheck by stroke("circleCheck", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "m9 12 2 2 4-4")
     val CircleDashed by stroke("circleDashed", "M10.1 2.182a10 10 0 0 1 3.8 0", "M13.9 21.818a10 10 0 0 1-3.8 0", "M17.609 3.721a10 10 0 0 1 2.69 2.7", "M2.182 13.9a10 10 0 0 1 0-3.8", "M20.279 17.609a10 10 0 0 1-2.7 2.69", "M21.818 10.1a10 10 0 0 1 0 3.8", "M3.721 6.391a10 10 0 0 1 2.7-2.69", "M6.391 20.279a10 10 0 0 1-2.69-2.7")
     val CircleDotDashed by stroke("circleDotDashed", "M10.1 2.18a9.93 9.93 0 0 1 3.8 0", "M17.6 3.71a9.95 9.95 0 0 1 2.69 2.7", "M21.82 10.1a9.93 9.93 0 0 1 0 3.8", "M20.29 17.6a9.95 9.95 0 0 1-2.7 2.69", "M13.9 21.82a9.94 9.94 0 0 1-3.8 0", "M6.4 20.29a9.95 9.95 0 0 1-2.69-2.7", "M2.18 13.9a9.93 9.93 0 0 1 0-3.8", "M3.71 6.4a9.95 9.95 0 0 1 2.7-2.69", "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0")

@@ -50,6 +50,38 @@ class SubagentsTest {
         assertFalse("title" in Commands.fork("s", "t", " "))
     }
 
+    @Test fun cardReadsProviderModelAndEffort() {
+        val withEffort = record("a", "c1", "running").toString().dropLast(1) +
+            ""","modelSelection":{"instanceId":"claude","model":"claude-opus-5-5","options":[{"id":"effort","value":"medium"}]}}"""
+        val r = SubagentRecord.from(json(withEffort))!!
+        assertEquals("medium", r.effort)
+        assertEquals("Claude · Opus 5.5 · Medium", Subagents.modelLine(r.driver, r.model, r.effort))
+        // The legacy object form, and Codex's option id.
+        val codex = SubagentRecord.from(json(record("b", "c2", "running").toString().dropLast(1) +
+            ""","modelSelection":{"instanceId":"codex","model":"gpt-6-astra","options":{"reasoningEffort":"xhigh"}}}"""))!!
+        assertEquals("Codex · GPT-6 Astra · Extra high", Subagents.modelLine("codex", codex.model, codex.effort))
+        assertNull(SubagentRecord.from(record("c", "c3", "running"))!!.effort)
+        assertEquals("Claude · Haiku 5.5", Subagents.modelLine("claudeAgent", "claude-haiku-5-5", null))
+        assertEquals("Working", Subagents.redesignStatus("waiting"))
+        assertEquals("Failed", Subagents.redesignStatus("failed"))
+        assertEquals("Needs input", Subagents.redesignStatus("running", needsInput = true))
+        assertNull(Subagents.redesignStatus("completed"))
+    }
+
+    @Test fun rowDetailAndElapsedFollowTheMac() {
+        val done = SubagentRecord.from(json(record("a", "c1", "completed").toString().replace("\"result\":null",
+            "\"result\":\"- Found `two` [retries](https://x.test/a_(b)) that\\n  drop\",\"progress\":\"Reading\"")))!!
+        assertEquals("Found two retries that drop", done.detail)
+        assertEquals("Reading", done.copy(status = "running").detail)
+        assertNull(Subagents.plainDetail("Child task ended with status failed"))
+        assertEquals("45s", Subagents.longElapsed(45_900))
+        assertEquals("1m 05s", Subagents.longElapsed(65_000))
+        assertEquals("2h 03m", Subagents.longElapsed((2 * 3600 + 3 * 60 + 9) * 1000L))
+        val strip = SubagentStrip.make(listOf(SubagentRecord.from(record("a", "c1", "running"))!!), emptyMap(), emptySet(), null)
+        assertEquals("Running a subagent", strip.shortTitle())
+        assertEquals("Waiting on 3 subagents", SubagentStrip(strip.rows + strip.rows + strip.rows, 3, parentWaiting = true).shortTitle())
+    }
+
     @Test fun recordFallsBackToThePromptAndReadsAParkedChildAsWaiting() {
         val untitled = SubagentRecord.from(record("a", "c1", "running", title = null))!!
         assertEquals("Sleep then reply ok", untitled.title)

@@ -28,7 +28,15 @@ data class SubagentRecord(
     val status: String,
     val startedAt: Long = 0,
     val completedAt: Long = 0,
+    /** `modelSelection`'s reasoning effort option, raw ("medium", "xhigh"). */
+    val effort: String? = null,
+    /** `result` and `progress` as one plain line each ([Subagents.plainDetail]), read once here, off the main thread. */
+    val result: String? = null,
+    val progress: String? = null,
 ) {
+    /** The row's muted text after the title: a settled subagent's result first, a live one's progress first (`V2LifecycleRow`). */
+    val detail: String? get() = if (Subagents.isWorkActive(status) || status == "idle") progress ?: result else result ?: progress
+
     val live: Boolean get() = Subagents.isWorkActive(status)
 
     companion object {
@@ -50,6 +58,10 @@ data class SubagentRecord(
                 status = if (raw == "idle" && o.bool("parked") == true) "waiting" else raw,
                 startedAt = ThreadSummary.time(o.str("startedAt")),
                 completedAt = ThreadSummary.time(o.str("completedAt")),
+                effort = ModelSelection.from(o.obj("modelSelection"))?.options
+                    ?.firstOrNull { it.id in Subagents.EFFORT_OPTIONS }?.text?.takeIf { it.isNotEmpty() },
+                result = o.str("result")?.let(Subagents::plainDetail),
+                progress = o.str("progress")?.let(Subagents::plainDetail),
             )
         }
     }
@@ -104,6 +116,7 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
         val model: String?,
         val startedAt: Long,
         val completedAt: Long,
+        val effort: String? = null,
     ) {
         val finished: Boolean get() = status == Status.DONE || status == Status.FAILED
         val label: String get() = "Subagent $number"
@@ -117,6 +130,13 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
         val n = rows.count { !it.finished }
         val noun = if (n == 1) "subagent" else "subagents"
         return if (parentWaiting) "Waiting on $n $noun" else "$n $noun running"
+    }
+
+    /** Redesign's quiet indicator under the composer (`BackgroundWorkPresentation.shortTitle`): "Waiting on 3 subagents", "Running a subagent". */
+    fun shortTitle(): String {
+        val n = rows.count { !it.finished }
+        return if (parentWaiting) "Waiting on " + (if (n == 1) "subagent" else "$n subagents")
+        else "Running " + (if (n == 1) "a subagent" else "$n subagents")
     }
 
     /**
@@ -170,7 +190,7 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
                 }
                 val row = Row(
                     record.id, index + 1, record.childThreadId, Subagents.displayTitle(child?.title ?: record.title), status,
-                    record.driver, record.providerInstanceId, record.model, agent.startedAt, agent.completedAt,
+                    record.driver, record.providerInstanceId, record.model, agent.startedAt, agent.completedAt, record.effort,
                 )
                 if (agent.live) active += row else if (record.runId != null && record.runId in latestTurn) finished += row
             }
@@ -190,6 +210,66 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
 
 /** Labels and times for subagents, after T3's `subagentDisplay.ts`, `orchestrationTiming.ts` and `AgentElapsed.tsx`. */
 object Subagents {
+    /** The option ids providers use for reasoning effort: Claude's `effort`, Codex's `reasoningEffort`. */
+    val EFFORT_OPTIONS = setOf("effort", "reasoningEffort")
+
+    /**
+     * Redesign's status word before the time (the Mac's `SubagentLineView.redesignStatus`): "Working" while it runs,
+     * "Failed", "Needs input" while the child waits on the user, and nothing once it is done.
+     */
+    fun redesignStatus(status: String, needsInput: Boolean = false): String? = when {
+        needsInput -> "Needs input"
+        isWorkActive(status) -> "Working"
+        status == "failed" -> "Failed"
+        else -> null
+    }
+
+    /** `formatElapsedSeconds` as the Mac writes it: "45s", "1m 05s", "2h 03m". */
+    fun longElapsed(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        val m = s / 60
+        if (m == 0L) return "${s}s"
+        val h = m / 60
+        return if (h == 0L) "${m}m ${"%02d".format(s % 60)}s" else "${h}h ${"%02d".format(m % 60)}m"
+    }
+
+    private val CHILD_TASK_ENDED = Regex("^Child task ended with status\\b", RegexOption.IGNORE_CASE)
+    private val MD_LINK = Regex("!?\\[([^\\]]+)]\\((?:\\\\.|[^\\\\()]|\\((?:\\\\.|[^\\\\()])*\\))*\\)")
+    private val LIST_MARK = Regex("(?m)^[ \\t]*[-*][ \\t]+")
+    private val SPACE = Regex("\\s+")
+
+    /** `subagentCardDetail`: link text for links, no backticks or list marks, one line; null when empty or a bare "Child task ended". */
+    fun plainDetail(text: String): String? {
+        val t = text.trim()
+        if (t.isEmpty() || CHILD_TASK_ENDED.containsMatchIn(t)) return null
+        return t.replace(MD_LINK, "$1").replace("`", "").replace(LIST_MARK, "").replace(SPACE, " ").trim().ifEmpty { null }
+    }
+
+    /** The provider's name from its driver, as the card's second line shows it. */
+    fun providerName(driver: String?): String? = when (driver) {
+        null, "" -> null
+        "claudeAgent", "claude" -> "Claude"
+        "codex" -> "Codex"
+        "opencode" -> "OpenCode"
+        else -> driver.replaceFirstChar { it.uppercase() }
+    }
+
+    /** "Opus 5.5" for `claude-opus-5-5` (the provider is named before it), "GPT-6 Astra" for `gpt-6-astra`. */
+    fun cardModelName(slug: String): String {
+        val gpt = Regex("^(?i)gpt-([\\d.]+)(?:-(.+))?$").matchEntire(slug)
+        if (gpt != null) {
+            val rest = gpt.groupValues[2].split("-").filter { it.isNotEmpty() }.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            return "GPT-" + gpt.groupValues[1] + if (rest.isEmpty()) "" else " $rest"
+        }
+        return modelSlugName(slug).removePrefix("Claude ")
+    }
+
+    /** "Medium", "Extra high" for `xhigh`. */
+    fun effortLabel(value: String): String = if (value == "xhigh") "Extra high" else value.replaceFirstChar { it.uppercase() }
+
+    /** "Claude · Opus 5.5 · Medium", leaving out what the record lacks: the Details list's second line. */
+    fun modelLine(driver: String?, model: String?, effort: String?): String =
+        listOfNotNull(providerName(driver), model?.let(::cardModelName), effort?.let(::effortLabel)).joinToString(" · ")
     /** `isOrchestrationV2WorkActive`. */
     fun isWorkActive(status: String) = status == "pending" || status == "running" || status == "waiting"
 
