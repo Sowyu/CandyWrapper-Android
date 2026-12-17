@@ -38,6 +38,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.text.BasicText
+import org.anikodev.candywrapper.core.composer.ContextReferences
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -172,7 +178,16 @@ private fun UserBubble(row: TurnRow) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (row.attachments.isNotEmpty()) MessageAttachments(row.attachments)
-                if (!row.text.isNullOrEmpty()) SelectionContainer { Txt(row.text!!, CandyType.chat, c.foreground) }
+                if (!row.text.isNullOrEmpty()) SelectionContainer {
+                    val text = row.text!!
+                    if (!text.contains(ContextReferences.HREF_PREFIX)) Txt(text, CandyType.chat, c.foreground)
+                    else {
+                        // Context references read as the composer's chips, not raw `[name](t3-context://…)`.
+                        val chip = SpanStyle(color = c.primary, background = c.primary.copy(alpha = 0.12f))
+                        val shown = remember(text, chip) { withChips(text, chip) }
+                        BasicText(shown, style = CandyType.chat.merge(TextStyle(color = c.foreground)))
+                    }
+                }
             }
         }
         val time = clockTime(row.atMs)
@@ -515,4 +530,15 @@ fun DiffLineView(line: DiffLine, wrap: Boolean, numbers: Boolean = false) {
         Txt(mark.take(1), CandyType.monoSmall, markColor, modifier = Modifier.width(12.dp))
         Txt(line.text.ifEmpty { " " }, CandyType.monoSmall, fg, maxLines = if (wrap) Int.MAX_VALUE else 1)
     }
+}
+
+/** A sent prompt with each context reference shown as its name on a tint, as the composer draws it. */
+private fun withChips(text: String, chip: SpanStyle): AnnotatedString = buildAnnotatedString {
+    var at = 0
+    for (o in ContextReferences.occurrences(text)) {
+        append(text, at, o.start)
+        withStyle(chip) { append("\u00A0" + ContextReferences.middleTruncate(o.label) + "\u00A0") }
+        at = o.end
+    }
+    append(text, at, text.length)
 }
