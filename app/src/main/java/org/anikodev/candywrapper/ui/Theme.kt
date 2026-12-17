@@ -106,7 +106,7 @@ data class CandyColors(
     val synNumber: Color,
     val synType: Color,
     val synFunction: Color,
-    /** Settings > Appearance > Redesign: Capy's palette, the art behind the main panel and Hugeicons. */
+    /** Settings > Appearance > Redesign: Capy's palette, the art behind the main panel and Tabler icons. */
     val redesign: Boolean = false,
     /** Redesign over the photo background: panes frost what is behind them instead of drawing solid. */
     val glass: Boolean = false,

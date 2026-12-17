@@ -264,11 +264,14 @@ fun MessageAttachments(attachments: List<ChatAttachment>, modifier: Modifier = M
 /** An open viewer: the images it pages through and the one it opened on. */
 data class ViewerState(val items: List<ImageRef>, val index: Int)
 
-/** The full-screen viewer in its own window, over the system bars. Back or a swipe down closes it. */
+/**
+ * The full-screen viewer in its own window, over the system bars. Back or a swipe down closes it.
+ * [footer] draws along the bottom edge for the page showing, as the gallery's caption and actions.
+ */
 @Composable
-fun ImageViewerDialog(state: ViewerState, onClose: () -> Unit) {
+fun ImageViewerDialog(state: ViewerState, footer: (@Composable (index: Int) -> Unit)? = null, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        ImageViewer(state, onClose)
+        ImageViewer(state, footer, onClose)
     }
 }
 
@@ -278,7 +281,7 @@ fun ImageViewerDialog(state: ViewerState, onClose: () -> Unit) {
  * CandyWrapper; Share hands it to another app. The image decodes at the screen's size.
  */
 @Composable
-fun ImageViewer(state: ViewerState, onClose: () -> Unit) {
+fun ImageViewer(state: ViewerState, footer: (@Composable (index: Int) -> Unit)? = null, onClose: () -> Unit) {
     val images = LocalImages.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -324,6 +327,12 @@ fun ImageViewer(state: ViewerState, onClose: () -> Unit) {
                     else share(context, file, ref.name)
                 }
             }
+        }
+        if (footer != null) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp, vertical = 8.dp)
+                    .graphicsLayer { alpha = 1f - (abs(drag) / heightPx * 3f).coerceIn(0f, 1f) },
+            ) { footer(pager.currentPage) }
         }
     }
 }
