@@ -164,11 +164,11 @@ fun Txt(
 /** A lucide icon in [tint]; `Color.Unspecified` keeps a brand glyph's own colours. */
 @Composable
 fun Icon(icon: ImageVector, tint: Color = Candy.colors.iconMuted, size: Dp = 16.dp, modifier: Modifier = Modifier, description: String? = null) {
-    // Redesign draws the Hugeicons glyph where one is mapped, at its own size centred in the box.
-    val huge = if (Candy.redesign) remember(icon.name, size) { HugeIcons.of(icon.name, HugeIcons.glyph(size.value)) } else null
+    // Redesign draws the Tabler glyph, at its own size centred in the box. Brand glyphs keep their drawing.
+    val tabler = if (Candy.redesign) remember(icon.name, size) { TablerIcons.of(icon.name, TablerIcons.glyph(size.value)) } else null
     Image(
-        rememberVectorPainter(huge ?: icon), description, modifier.size(size),
-        contentScale = if (huge != null) ContentScale.None else ContentScale.Fit,
+        rememberVectorPainter(tabler ?: icon), description, modifier.size(size),
+        contentScale = if (tabler != null) ContentScale.None else ContentScale.Fit,
         colorFilter = if (tint == Color.Unspecified) null else ColorFilter.tint(tint),
     )
 }
