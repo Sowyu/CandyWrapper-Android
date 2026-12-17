@@ -57,6 +57,8 @@ data class TurnRow(
     val viewedImagePath: String? = null,
     /** A page T3's `html_render` published. */
     val htmlPage: HtmlPage? = null,
+    /** A `proposed_plan` or `todo_list` row's `PlanId`, the key of `sourcePlanRef`. */
+    val planId: String? = null,
 ) {
     val kind: RowKind
         get() = when (type) {
@@ -166,6 +168,7 @@ data class TurnRow(
                 attachments = ChatAttachment.list(o),
                 viewedImagePath = o.str("viewedImagePath"),
                 htmlPage = if (type == "dynamic_tool") HtmlPage.fromItem(o) else null,
+                planId = if (type == "proposed_plan" || type == "todo_list") o.str("planId") else null,
             )
         }
 

@@ -140,6 +140,36 @@ class ComposerTest {
     }
 
     @Test
+    fun implementCarriesThePlanAndOnlyAnActivePlanOfAFinishedRunIsActionable() {
+        // contracts orchestrationV2.ts message.dispatch `sourcePlanRef: {threadId, planId}`.
+        val c = Commands.sendMessage("t", Commands.implementPlanText("# Plan\n\n- step\n"), sourcePlanId = "plan-1")
+        assertEquals(json("""{"threadId":"t","planId":"plan-1"}"""), c.obj("sourcePlanRef"))
+        assertEquals("PLEASE IMPLEMENT THIS PLAN:\n# Plan\n\n- step", c.str("text"))
+        assertNull(Commands.sendMessage("t", "x")["sourcePlanRef"])
+
+        fun snapshot(runStatus: String, planStatus: String) = json("""{"kind":"snapshot","snapshotSequence":5,"projection":{
+            "thread":{"id":"t","interactionMode":"plan"},
+            "runs":[{"id":"r1","status":"$runStatus"}],
+            "plans":[{"id":"plan-1","kind":"proposed_plan","status":"$planStatus","runId":"r1"}],
+            "visibleTurnItems":[
+              {"visibility":"local","item":{"id":"u1","type":"user_message","ordinal":1,"runId":"r1","text":"plan it"}},
+              {"visibility":"local","item":{"id":"p1","type":"proposed_plan","ordinal":2,"runId":"r1","planId":"plan-1","markdown":"# Plan"}}
+            ]}}""")
+        val p = ThreadProjection("t")
+        p.apply(snapshot("running", "active"))
+        assertNull(p.actionablePlan(), "not while the run is still going")
+        p.apply(snapshot("completed", "active"))
+        assertEquals("p1", p.actionablePlan()?.id)
+        assertEquals("plan-1", p.actionablePlan()?.planId)
+        // Implementing it completes the plan on the server.
+        assertEquals(ThreadProjection.Change.META, p.apply(json("""{"kind":"event","sequence":6,"event":{"type":"plan.updated","threadId":"t",
+            "payload":{"id":"plan-1","kind":"proposed_plan","status":"completed","runId":"r1"}}}""")))
+        assertNull(p.actionablePlan())
+        p.apply(snapshot("completed", "superseded"))
+        assertNull(p.actionablePlan())
+    }
+
+    @Test
     fun recordedQueueShowsThenCancels() {
         val frames = Transcripts.load("02-turn")
         val stream = Transcripts.requestId(frames, "orchestration.subscribeThread")!!

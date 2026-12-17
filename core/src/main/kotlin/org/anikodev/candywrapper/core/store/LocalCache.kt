@@ -40,6 +40,8 @@ data class CachedThread(
     val requests: Map<String, String> = emptyMap(),
     /** Checkpoint id to its app run ordinal, the unit of `getTurnDiff`. */
     val checkpoints: Map<String, Int> = emptyMap(),
+    /** Plan id to `draft`, `active`, `completed` or `superseded`. Null in a cache from before plans were kept. */
+    val plans: Map<String, String>? = null,
 )
 
 /** The thread's current settings, from `projection.thread` and every `thread.*` event. */

@@ -29,6 +29,11 @@ enum class Delivery { AUTO, QUEUE, STEER }
 object Commands {
     const val SOURCE = "mobile"
 
+    /** What Implement sends ahead of the plan (T3 `proposedPlan.ts` `PLAN_IMPLEMENTATION_PROMPT_PREFIX`). */
+    const val IMPLEMENT_PLAN_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n"
+
+    fun implementPlanText(markdown: String) = IMPLEMENT_PLAN_PREFIX + markdown.trim()
+
     fun newId(): String = UUID.randomUUID().toString()
 
     fun iso(ms: Long): String = Instant.ofEpochMilli(ms).toString()
@@ -68,6 +73,8 @@ object Commands {
         titleSeed: String? = null,
         model: ModelSelection? = null,
         messageId: String = newId(),
+        /** The proposed plan this message implements, in this thread (`sourcePlanRef`). */
+        sourcePlanId: String? = null,
     ) = command("message.dispatch", threadId) {
         put("createdBy", "user")
         put("creationSource", SOURCE)
@@ -84,6 +91,7 @@ object Commands {
         })
         titleSeed?.trim()?.takeIf { it.isNotEmpty() }?.let { put("titleSeed", it) }
         model?.let { put("modelSelection", it.toJson()) }
+        sourcePlanId?.let { planId -> put("sourcePlanRef", buildJsonObject { put("threadId", threadId); put("planId", planId) }) }
         val mode: JsonObject = when {
             serverResolvesDelivery -> {
                 if (delivery != Delivery.QUEUE) put("deliveryIntent", if (delivery == Delivery.STEER) "steer" else "auto")

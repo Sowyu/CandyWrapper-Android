@@ -76,6 +76,8 @@ class ThreadSession internal constructor(
         val olderError: String? = null,
         /** True when the thread has no user message yet, so the first one seeds the title. */
         val empty: Boolean = true,
+        /** The proposed plan row that shows Implement and Refine, if any. */
+        val actionablePlanId: String? = null,
     )
 
     val envId: String get() = environment.id
@@ -247,6 +249,7 @@ class ThreadSession internal constructor(
                 loadingOlder = prev.loadingOlder,
                 olderError = prev.olderError,
                 empty = rows.none { it.type == "user_message" },
+                actionablePlanId = projection.actionablePlan()?.id,
             ).also { _state.value = it }
         }
     }
@@ -265,7 +268,10 @@ class ThreadSession internal constructor(
      * differs from the thread's is set first, as T3's `persistThreadSettingsForNextTurn` does; with
      * plan mode off that is `default`.
      */
-    suspend fun send(text: String, attachments: List<UploadedAttachment> = emptyList(), delivery: Delivery = Delivery.AUTO, mode: String? = null) {
+    suspend fun send(
+        text: String, attachments: List<UploadedAttachment> = emptyList(), delivery: Delivery = Delivery.AUTO, mode: String? = null,
+        sourcePlanId: String? = null,
+    ) {
         val s = _state.value
         if (mode != null && mode != s.meta.interactionMode) environment.dispatch(Commands.setInteractionMode(threadId, mode))
         val command = Commands.sendMessage(
@@ -274,9 +280,22 @@ class ThreadSession internal constructor(
             delivery = delivery,
             serverResolvesDelivery = environment.server.value.serverResolvesDelivery,
             titleSeed = if (s.empty) text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80) else null,
+            sourcePlanId = sourcePlanId,
         )
         environment.dispatch(command)
     }
+
+    /**
+     * Implement: the plan's text in default mode with `sourcePlanRef`, so the server marks the plan
+     * completed (protocol.md 7.3 `message.dispatch`; T3 `onSubmitPlanFollowUp` with an empty draft).
+     */
+    suspend fun implementPlan() {
+        val plan = synchronized(lock) { projection.actionablePlan() } ?: return
+        send(Commands.implementPlanText(plan.text.orEmpty()), mode = "default", sourcePlanId = plan.planId)
+    }
+
+    /** Refine: the user's notes as a plan-mode turn, which proposes a new plan. */
+    suspend fun refinePlan(text: String) = send(text.trim(), mode = "plan")
 
     suspend fun stop() {
         val runId = synchronized(lock) { projection.interruptibleRunId() } ?: return
