@@ -51,6 +51,8 @@ data class ThreadSummary(
     val sendTime: Long = 0,
     /** The usage-limit recovery banner's facts, only while the thread is [StatusPill.LIMITED]. */
     val limit: UsageLimit? = null,
+    /** The pull request the thread's badge shows. */
+    val pullRequest: PullRequestBadge? = null,
 ) {
     /**
      * client-runtime `isThreadWorking`: busy without the user, so the Working shelf takes it. A run
@@ -158,6 +160,7 @@ data class ThreadSummary(
                 returnTime = maxOf(createdAt, time(o.str("unsettledAt")), requested, completed),
                 sendTime = maxOf(createdAt, authored),
                 limit = if (pill == StatusPill.LIMITED) UsageLimit.from(o, completed.takeIf { it > 0 } ?: updatedAt, settled) else null,
+                pullRequest = PullRequestBadge.from(o),
             )
         }
 

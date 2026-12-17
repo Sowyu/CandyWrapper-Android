@@ -15,6 +15,7 @@ import org.anikodev.candywrapper.core.json.str
 import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.OptionValue
+import org.anikodev.candywrapper.core.model.PullRequestBadge
 import org.anikodev.candywrapper.core.model.ServerInfo
 import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.model.UsageWindow
@@ -200,6 +201,24 @@ class ComposerTest {
         // An older run's recovery does not count.
         assertFalse(ThreadSummary.fromShell(shell("""{"runId":"r0","resetAt":"2026-12-17T18:00:00.000Z","autoResume":true}"""))!!.limit!!.autoResume)
         assertNull(ThreadSummary.fromShell(shell("null").let { JsonObject(it + ("lastErrorClass" to JsonPrimitive("other"))) })!!.limit)
+    }
+
+    @Test
+    fun theThreadsPullRequestBadgePicksTheOpenLinkThenFallsBack() {
+        fun badge(fields: String) = ThreadSummary.fromShell(json("""{"id":"t","projectId":"p","title":"x",$fields}"""))!!.pullRequest
+        assertNull(badge(""""pullRequests":[]"""))
+        // Recorded on the sandbox: a manual link with no host snapshot yet.
+        assertEquals(PullRequestBadge(12, "https://github.com/o/r/pull/12", null),
+            badge(""""pullRequests":[{"host":"github.com","repository":"o/r","number":12,"url":"https://github.com/o/r/pull/12","source":"manual","linkedAt":"2026-12-01T00:00:00Z","snapshot":null,"stack":null}]"""))
+        val two = badge(""""pullRequests":[
+            {"host":"github.com","repository":"o/r","number":3,"url":"u3","source":"created","linkedAt":"2026-12-01T00:00:00Z","stack":null,
+             "snapshot":{"state":"merged","title":"a","headBranch":"a","baseBranch":"main","isDraft":false,"updatedAt":"2026-12-02T00:00:00Z","syncedAt":"2026-12-02T00:00:00Z"}},
+            {"host":"github.com","repository":"o/r","number":4,"url":"u4","source":"agent","linkedAt":"2026-12-03T00:00:00Z","stack":null,
+             "snapshot":{"state":"open","title":"b","headBranch":"b","baseBranch":"main","isDraft":true,"updatedAt":null,"syncedAt":"2026-12-03T00:00:00Z"}},
+            {"host":"github.com","repository":"o/r","number":5,"url":"u5","source":"stack-dismissed","linkedAt":"2026-12-04T00:00:00Z","snapshot":null,"stack":null}]""")
+        assertEquals(PullRequestBadge(4, "u4", "draft", 2), two)
+        assertEquals("PR #4 · Draft", two!!.label)
+        assertEquals(PullRequestBadge(9, "u9", null), badge(""""branchPullRequest":{"projectId":"p","repository":"o/r","number":9,"url":"u9"}"""))
     }
 
     @Test
