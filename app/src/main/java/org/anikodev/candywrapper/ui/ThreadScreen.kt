@@ -1,5 +1,6 @@
 package org.anikodev.candywrapper.ui
 
+import org.anikodev.candywrapper.core.composer.ContextReferences
 import org.anikodev.candywrapper.core.model.ProjectSummary
 import org.anikodev.candywrapper.core.stash.Restored
 import org.anikodev.candywrapper.core.stash.NewStashImage
@@ -470,7 +471,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 } else null,
                 onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
-                onVoice = { note, now -> files += note; if (now) send(sendDelivery) },
+                onVoice = { note, now -> files += note; draft = ContextReferences.withVoiceNote(draft, note.reference); if (now) send(sendDelivery) },
                 onRemoveFile = { files.remove(it); caret.removeChips(it) },
                 onSend = { if (editingRun != null) saveEdit() else send(sendDelivery) },
                 onQueue = if (state.running) ({ send(Delivery.QUEUE) }) else null,
@@ -830,7 +831,7 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
                     onRemoveFile = { files.remove(it); caret.removeChips(it) },
                     onSend = ::startThread,
                     onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
-                    onVoice = { note, now -> files += note; if (now) startThread() },
+                    onVoice = { note, now -> files += note; draft = ContextReferences.withVoiceNote(draft, note.reference); if (now) startThread() },
                     onQueue = null,
                     onSteer = null,
                     onStop = {},

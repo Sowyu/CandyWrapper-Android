@@ -79,6 +79,18 @@ object ContextReferences {
         return ContextReference(kind, kindScopedId(kind, draftId), name)
     }
 
+    /**
+     * The draft with a voice note's chip and a visible ask to transcribe it, so an agent that gets only
+     * the text still knows the file is speech to act on (the user on the phone, 2026-12-17).
+     */
+    fun withVoiceNote(draft: String, note: ContextReference): String {
+        val chip = format(note)
+        val base = draft.trimEnd()
+        return if (base.isEmpty()) "$VOICE_ASK $chip" else "$base\n\n$VOICE_ASK $chip"
+    }
+
+    const val VOICE_ASK = "Transcribe this voice note and do what it says:"
+
     /** `ImageContextRecord` / `FileContextRecord` bound to the uploaded attachment's id. */
     fun attachmentRecord(contextId: String, attachmentId: String, name: String, mimeType: String, sizeBytes: Long): JsonObject {
         val kind = attachmentKind(mimeType)

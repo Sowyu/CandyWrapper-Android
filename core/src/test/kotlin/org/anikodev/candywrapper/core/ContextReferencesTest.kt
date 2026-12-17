@@ -17,6 +17,14 @@ class ContextReferencesTest {
     private val img = R.attachment("d1", "shot.png", "image/png")
     private val doc = R.attachment("d2", "notes.txt", "text/plain")
 
+    @Test fun aVoiceNoteCarriesAVisibleAskToTranscribeIt() {
+        val note = R.attachment("v1", "Voice note.m4a", "audio/mp4")
+        val alone = R.withVoiceNote("  ", note)
+        assertEquals("${R.VOICE_ASK} ${R.format(note)}", alone)
+        assertEquals("Fix the header\n\n${R.VOICE_ASK} ${R.format(note)}", R.withVoiceNote("Fix the header\n", note))
+        assertEquals(listOf(note.contextId), R.ids(alone))
+    }
+
     @Test fun formatsLikeT3AndTheMac() {
         assertEquals("![shot.png](t3-context://v1/image/image_d1)", R.format(img))
         assertEquals("[notes.txt](t3-context://v1/file/file_d2)", R.format(doc))
