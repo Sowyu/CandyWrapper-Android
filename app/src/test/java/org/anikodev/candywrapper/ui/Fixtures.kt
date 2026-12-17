@@ -29,11 +29,12 @@ object Fixtures {
     private fun thread(
         id: String, project: String, title: String, pill: StatusPill = StatusPill.READY, ago: Long, unread: Boolean = false,
         env: String = MAC, section: Int = 1, branch: String? = null, snoozedFor: Long = 0, provider: String = "claudeAgent",
+        pullRequest: org.anikodev.candywrapper.core.model.PullRequestBadge? = null,
     ) = ThreadSummary(
         id, project, title, pill, unread, section = section, orderKey = null, sortTime = NOW - ago * MIN, activityAt = NOW - ago * MIN,
         workingSince = if (pill == StatusPill.WORKING) NOW - 4 * MIN else 0, envId = env, branch = branch, providerInstanceId = provider,
         snoozedUntil = if (snoozedFor != 0L) NOW + snoozedFor * MIN else 0, visitedAt = NOW - (ago + 60) * MIN,
-        returnTime = NOW - ago * MIN, sendTime = NOW - ago * MIN,
+        returnTime = NOW - ago * MIN, sendTime = NOW - ago * MIN, pullRequest = pullRequest,
     )
 
     private const val T3 = "github.com/pingdotgg/t3code"
@@ -80,7 +81,8 @@ object Fixtures {
     }
 
     val threads = listOf(
-        thread("t1", "p2", "Copy T3's sidebar into the phone app", StatusPill.WORKING, 1, branch = "feat/sidebar-v2"),
+        thread("t1", "p2", "Copy T3's sidebar into the phone app", StatusPill.WORKING, 1, branch = "feat/sidebar-v2",
+            pullRequest = org.anikodev.candywrapper.core.model.PullRequestBadge(482, "https://github.com/o/r/pull/482", "open")),
         thread("t2", "p2", "Approve the Gradle wrapper bump", StatusPill.APPROVAL, 6, section = 0),
         thread("t3", "p2", "Why does resume reconnect on Android?", ago = 42, unread = true, provider = "codex"),
         thread("t4", "p2", "Profile the thread list scroll", ago = 180, section = 3),

@@ -19,7 +19,7 @@ import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.store.ThreadMeta
 
 /** A message waiting behind the active run (protocol.md 8.6). */
-data class QueuedMessage(val runId: String, val position: Int, val text: String)
+data class QueuedMessage(val runId: String, val position: Int, val text: String, val held: Boolean = false)
 
 /** An approval or question waiting for the user, from its turn item (protocol.md 8.3). */
 data class PendingRequest(val row: TurnRow) {
@@ -73,6 +73,7 @@ class ThreadProjection(val threadId: String) {
     private val messages = HashMap<String, String>()
     private val requests = HashMap<String, String>()
     private val checkpoints = HashMap<String, Int>()
+    private val plans = HashMap<String, String>()
     private var rowsVersion = 0
     private var builtVersion = -1
     private var built: List<TurnRow> = emptyList()
@@ -84,7 +85,7 @@ class ThreadProjection(val threadId: String) {
     fun restore(cached: CachedThread) {
         // A cache from before the thread settings were kept resubscribes without a cursor, so a
         // snapshot fills in the model, modes, queue and requests instead of showing defaults.
-        sequence = if (cached.meta == null) 0 else cached.sequence
+        sequence = if (cached.meta == null || cached.plans == null) 0 else cached.sequence
         title = cached.title
         hasMoreHistory = cached.hasMoreHistory
         historyCursor = cached.historyCursor
@@ -98,6 +99,7 @@ class ThreadProjection(val threadId: String) {
         runTurns.clear(); runTurns.putAll(cached.runTurns)
         lineage = cached.lineage
         rootTurn = cached.rootTurn
+        plans.clear(); cached.plans?.let(plans::putAll)
         inherited.clear(); local.clear(); localKeys.clear()
         for (row in cached.rows) if (row.visibility == "local") putLocal(row) else inherited += row
         rowsVersion++
@@ -107,7 +109,7 @@ class ThreadProjection(val threadId: String) {
         sequence, title, inherited + local.values, LinkedHashMap(runs), hasMoreHistory, historyCursor, meta,
         HashMap(queue), queue.values.mapNotNull { q -> messages[q.messageId]?.let { q.messageId to it } }.toMap(),
         requests.filterValues { it == "pending" || it == NOT_RESUMABLE }, HashMap(checkpoints),
-        subagents.values.toList(), lineage, HashMap(runTurns), rootTurn,
+        subagents.values.toList(), lineage, HashMap(runTurns), rootTurn, HashMap(plans),
     )
 
     /** Subagent records in creation order. */
@@ -148,13 +150,29 @@ class ThreadProjection(val threadId: String) {
     fun queued(): List<QueuedMessage> = queue.entries
         .filter { runs[it.key] == "queued" }
         .sortedBy { it.value.position }
-        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty()) }
+        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty(), q.held) }
+
+    /** Stop held the queue and nothing runs: `queue.resume` releases it (protocol.md 8.5). */
+    fun queueHeld(): Boolean = activeRunId() == null && queue.entries.any { runs[it.key] == "queued" && it.value.held }
 
     /** Approvals and questions still waiting, oldest first. A request the server cannot resume is left out. */
     fun pending(): List<PendingRequest> = local.values.filter { row ->
         (row.type == "approval_request" || row.type == "user_input_request") && row.requestId != null && row.running &&
             requests[row.requestId].let { it == null || it == "pending" }
     }.map(::PendingRequest)
+
+    /**
+     * The proposed plan Implement and Refine act on, once its run has finished (CandyWrapper's
+     * `ThreadPlanFollowUp.activePlan`, T3 `ChatView.logic.ts:938-952`): the newest plan of the
+     * latest run, else the newest plan at all, and only while the server still calls it active.
+     */
+    fun actionablePlan(): TurnRow? {
+        val (latestRun, status) = runs.entries.lastOrNull() ?: return null
+        if (status !in FINISHED) return null
+        val proposed = local.values.filter { it.type == "proposed_plan" && it.planId != null && visible(it) }
+        val plan = proposed.lastOrNull { it.runId == latestRun } ?: proposed.lastOrNull() ?: return null
+        return plan.takeIf { plans[it.planId] == "active" && !it.text.isNullOrBlank() }
+    }
 
     /** The app run ordinal of a checkpoint, for `getTurnDiff`. */
     fun checkpointTurn(checkpointId: String): Int? = checkpoints[checkpointId]
@@ -200,6 +218,7 @@ class ThreadProjection(val threadId: String) {
         val projection = item.obj("projection") ?: return
         projection.obj("thread")?.let(::thread)
         runs.clear(); queue.clear(); messages.clear(); requests.clear(); checkpoints.clear(); subagents.clear(); runTurns.clear()
+        plans.clear()
         rootTurn = null
         projection.arr("runs")?.forEach { (it as? JsonObject)?.let(::run) }
         projection.arr("subagents")?.forEach { (it as? JsonObject)?.let(::subagent) }
@@ -207,6 +226,7 @@ class ThreadProjection(val threadId: String) {
         projection.arr("messages")?.forEach { (it as? JsonObject)?.let(::message) }
         projection.arr("runtimeRequests")?.forEach { (it as? JsonObject)?.let(::request) }
         projection.arr("checkpoints")?.forEach { (it as? JsonObject)?.let(::checkpoint) }
+        projection.arr("plans")?.forEach { (it as? JsonObject)?.let(::plan) }
         inherited.clear(); local.clear(); localKeys.clear()
         for (entry in projection.arr("visibleTurnItems").orEmpty()) {
             val e = entry as? JsonObject ?: continue
@@ -240,6 +260,7 @@ class ThreadProjection(val threadId: String) {
             type == "checkpoint.captured" -> { checkpoint(payload); Change.NONE }
             type == "subagent.updated" -> if (subagent(payload)) Change.META else Change.NONE
             type == "node.updated" -> if (node(payload)) Change.META else Change.NONE
+            type == "plan.updated" -> if (plan(payload)) Change.META else Change.NONE
             type == "thread.deleted" -> { deleted = true; Change.ROWS }
             type.startsWith("thread.") -> {
                 val before = meta
@@ -272,7 +293,7 @@ class ThreadProjection(val threadId: String) {
         runTurns[id] = RunTurn(o.long("ordinal") ?: runTurns[id]?.ordinal ?: runTurns.size.toLong(), work, startedAt > 0)
         val position = o.long("queuePosition")
         val messageId = o.str("userMessageId")
-        if (status == "queued" && position != null && messageId != null) queue[id] = QueuedRun(position.toInt(), messageId) else queue.remove(id)
+        if (status == "queued" && position != null && messageId != null) queue[id] = QueuedRun(position.toInt(), messageId, o.bool("queueHeld") == true) else queue.remove(id)
     }
 
     /** Keeps user message text, which is where a queued run's text lives. */
@@ -303,6 +324,12 @@ class ThreadProjection(val threadId: String) {
         if (next == rootTurn) return false
         rootTurn = next
         return true
+    }
+
+    private fun plan(o: JsonObject): Boolean {
+        val id = o.str("id") ?: return false
+        val status = o.str("status") ?: return false
+        return plans.put(id, status) != status
     }
 
     private fun checkpoint(o: JsonObject) {
@@ -342,5 +369,6 @@ class ThreadProjection(val threadId: String) {
         const val NOT_RESUMABLE = "not_resumable"
         private val INTERRUPTIBLE = setOf("preparing", "starting", "running")
         private val ACTIVE = setOf("preparing", "starting", "running", "waiting")
+        private val FINISHED = setOf("completed", "interrupted", "failed")
     }
 }

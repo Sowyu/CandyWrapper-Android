@@ -29,6 +29,11 @@ enum class Delivery { AUTO, QUEUE, STEER }
 object Commands {
     const val SOURCE = "mobile"
 
+    /** What Implement sends ahead of the plan (T3 `proposedPlan.ts` `PLAN_IMPLEMENTATION_PROMPT_PREFIX`). */
+    const val IMPLEMENT_PLAN_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n"
+
+    fun implementPlanText(markdown: String) = IMPLEMENT_PLAN_PREFIX + markdown.trim()
+
     fun newId(): String = UUID.randomUUID().toString()
 
     fun iso(ms: Long): String = Instant.ofEpochMilli(ms).toString()
@@ -68,22 +73,17 @@ object Commands {
         titleSeed: String? = null,
         model: ModelSelection? = null,
         messageId: String = newId(),
+        /** The proposed plan this message implements, in this thread (`sourcePlanRef`). */
+        sourcePlanId: String? = null,
     ) = command("message.dispatch", threadId) {
         put("createdBy", "user")
         put("creationSource", SOURCE)
         put("messageId", messageId)
         put("text", text)
-        put("attachments", buildJsonArray {
-            for (a in attachments) add(buildJsonObject {
-                put("type", a.type)
-                put("id", a.id)
-                put("name", a.name)
-                put("mimeType", a.mimeType)
-                put("sizeBytes", a.sizeBytes)
-            })
-        })
+        put("attachments", attachmentsJson(attachments))
         titleSeed?.trim()?.takeIf { it.isNotEmpty() }?.let { put("titleSeed", it) }
         model?.let { put("modelSelection", it.toJson()) }
+        sourcePlanId?.let { planId -> put("sourcePlanRef", buildJsonObject { put("threadId", threadId); put("planId", planId) }) }
         val mode: JsonObject = when {
             serverResolvesDelivery -> {
                 if (delivery != Delivery.QUEUE) put("deliveryIntent", if (delivery == Delivery.STEER) "steer" else "auto")
@@ -150,6 +150,24 @@ object Commands {
         title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
     }
 
+    /**
+     * Turns the usage-limit auto-resume on or off (`thread.metadata.update` `limitRecovery`,
+     * contracts `OrchestrationV2LimitRecoveryUpdate`). [resetAt] goes back exactly as the shell sent it.
+     */
+    fun limitRecovery(threadId: String, runId: String, resetAt: String, autoResume: Boolean) = command("thread.metadata.update", threadId) {
+        put("limitRecovery", buildJsonObject {
+            put("runId", runId)
+            put("resetAt", resetAt)
+            put("autoResume", autoResume)
+        })
+    }
+
+    /** Asks the server for a fresh title from the conversation (`thread.metadata.update` `regenerateTitle`). */
+    fun regenerateTitle(threadId: String) = command("thread.metadata.update", threadId) { put("regenerateTitle", true) }
+
+    /** Deletes the thread and its history for good (`thread.delete`). */
+    fun delete(threadId: String) = command("thread.delete", threadId)
+
     fun archive(threadId: String) = command("thread.archive", threadId)
 
     fun unarchive(threadId: String) = command("thread.unarchive", threadId)
@@ -187,6 +205,50 @@ object Commands {
         command(if (serverResolves || currentInstanceId == null || currentInstanceId == model.instanceId) "thread.model-selection.set" else "provider.switch", threadId) {
             put("modelSelection", model.toJson())
         }
+
+    /** `vcs.listRefs` input (contracts `git.ts` `VcsListRefsInput`): the local branches of [cwd]. */
+    fun listRefs(cwd: String) = buildJsonObject {
+        put("cwd", cwd)
+        put("refKind", "local")
+        put("limit", 100)
+    }
+
+    /**
+     * `orchestration.launchThread` input (contracts `OrchestrationV2ThreadLaunchInput`): creates the
+     * thread in [workspaceStrategy] and sends the first message in one call, as T3's client does for a
+     * new thread with a worktree or branch. The title is the seed, and the server generates a better one.
+     */
+    fun launchThread(
+        threadId: String, projectId: String, model: ModelSelection, runtimeMode: String, interactionMode: String,
+        workspaceStrategy: JsonObject, text: String, attachments: List<UploadedAttachment> = emptyList(), messageId: String = newId(),
+    ) = buildJsonObject {
+        val seed = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80)
+        put("commandId", newId())
+        put("creationSource", SOURCE)
+        put("threadId", threadId)
+        put("projectId", projectId)
+        put("title", seed ?: "New thread")
+        put("generateTitle", seed != null)
+        put("modelSelection", model.toJson())
+        put("runtimeMode", runtimeMode)
+        put("interactionMode", interactionMode)
+        put("workspaceStrategy", workspaceStrategy)
+        put("initialMessage", buildJsonObject {
+            put("messageId", messageId)
+            put("text", text)
+            put("attachments", attachmentsJson(attachments))
+        })
+    }
+
+    private fun attachmentsJson(attachments: List<UploadedAttachment>) = buildJsonArray {
+        for (a in attachments) add(buildJsonObject {
+            put("type", a.type)
+            put("id", a.id)
+            put("name", a.name)
+            put("mimeType", a.mimeType)
+            put("sizeBytes", a.sizeBytes)
+        })
+    }
 
     /** `server.refreshProviders` input (contracts `rpc.ts:608-617`): scan one provider's commands and skills in [cwd]. */
     fun refreshProviders(instanceId: String, cwd: String) = buildJsonObject {

@@ -63,6 +63,8 @@ data class TurnRow(
     val driver: String? = null,
     /** A subagent row's record id (`subagentId`), which joins it to the projection's record. */
     val subagentId: String? = null,
+    /** A `proposed_plan` or `todo_list` row's `PlanId`, the key of `sourcePlanRef`. */
+    val planId: String? = null,
 ) {
     val kind: RowKind
         get() = when (type) {
@@ -179,6 +181,7 @@ data class TurnRow(
                 childThreadId = if (type == "subagent") o.str("childThreadId") else null,
                 driver = if (type == "subagent") o.str("driver") else null,
                 subagentId = if (type == "subagent") o.str("subagentId") else null,
+                planId = if (type == "proposed_plan" || type == "todo_list") o.str("planId") else null,
             )
         }
 

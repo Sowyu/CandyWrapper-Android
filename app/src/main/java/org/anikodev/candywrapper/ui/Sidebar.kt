@@ -375,6 +375,7 @@ private fun CardRow(info: RowInfo, now: Long, menuOpen: Boolean, onClick: () -> 
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
+                t.pullRequest?.let { PullRequestChip(it) }
                 info.machine?.let { m ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Icon(Icons.Laptop, c.sidebarMutedForeground.copy(alpha = 0.7f), 12.dp)
@@ -626,11 +627,13 @@ private fun RowMenu(
                 }
                 MenuSeparator()
                 MenuItem("Rename thread", Icons.Pencil) { run(actions.rename) }
+                MenuItem("Regenerate title", Icons.Sparkles) { run(actions.regenerateTitle) }
                 if (t.unread || t.pill == StatusPill.READY) {
                     MenuItem(if (t.unread) "Mark read" else "Mark unread", if (t.unread) Icons.Eye else Icons.EyeOff) { run(actions.toggleRead) }
                 }
                 MenuSeparator()
                 MenuItem("Archive", Icons.Archive, enabled = t.pill != StatusPill.WORKING) { run(actions.archive) }
+                MenuItem("Delete", Icons.Trash2, destructive = true) { run(actions.delete) }
             }
         }
     }
@@ -827,7 +830,10 @@ private fun CapyRow(info: RowInfo, now: Long, inSection: Boolean, menuOpen: Bool
                     info.machine,
                     if (inSection) relativeTime(t.activityAt, now) else null,
                 ).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (meta.isNotEmpty()) Txt(meta, tnum.copy(fontSize = 11.sp, lineHeight = 16.sp), c.secondaryLabel, maxLines = 1)
+                if (meta.isNotEmpty() || t.pullRequest != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    t.pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp)) }
+                    Txt(meta, tnum.copy(fontSize = 11.sp, lineHeight = 16.sp), c.secondaryLabel, maxLines = 1)
+                }
             }
         }
         menu()

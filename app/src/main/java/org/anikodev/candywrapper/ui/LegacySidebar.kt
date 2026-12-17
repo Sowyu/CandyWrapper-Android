@@ -137,11 +137,13 @@ fun LegacySidebarPanel(
                                             MenuItem("Unarchive", Icons.ArchiveX) { menuFor = null; actions.unarchive(thread) }
                                         } else {
                                             MenuItem("Rename thread", Icons.Pencil) { menuFor = null; actions.rename(thread) }
+                                            MenuItem("Regenerate title", Icons.Sparkles) { menuFor = null; actions.regenerateTitle(thread) }
                                             if (thread.unread || thread.pill == StatusPill.READY) {
                                                 MenuItem(if (thread.unread) "Mark read" else "Mark unread", if (thread.unread) Icons.Eye else Icons.EyeOff) { menuFor = null; actions.toggleRead(thread) }
                                             }
                                             MenuSeparator()
                                             MenuItem("Archive", Icons.Archive, enabled = thread.pill != StatusPill.WORKING) { menuFor = null; actions.archive(thread) }
+                                            MenuItem("Delete", Icons.Trash2, destructive = true) { menuFor = null; actions.delete(thread) }
                                         }
                                     }
                                 }

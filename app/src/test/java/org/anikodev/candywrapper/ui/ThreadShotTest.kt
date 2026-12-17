@@ -23,12 +23,14 @@ class ThreadShotTest {
         @Composable
         fun ThreadScreenFixture(
             state: ThreadSession.State = ThreadFixtures.state,
+            host: TimelineHost = ThreadFixtures.host(),
+            pullRequest: org.anikodev.candywrapper.core.model.PullRequestBadge? = null,
             bottom: @Composable () -> Unit = { ThreadComposer() },
         ) {
             ThreadView(
                 title = state.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
-                state = state, host = ThreadFixtures.host(), workingSince = Fixtures.NOW - 4 * 60_000, working = false,
-                onLoadOlder = {},
+                state = state, host = host, workingSince = Fixtures.NOW - 4 * 60_000, working = false,
+                onLoadOlder = {}, pullRequest = pullRequest,
             ) { bottom() }
         }
 
@@ -52,11 +54,42 @@ class ThreadShotTest {
     }
 
     @Composable
-    private fun Thread(state: ThreadSession.State = ThreadFixtures.state, bottom: @Composable () -> Unit = { ThreadComposer() }) = ThreadScreenFixture(state, bottom)
+    private fun Thread(state: ThreadSession.State = ThreadFixtures.state, bottom: @Composable () -> Unit = { ThreadComposer() }) = ThreadScreenFixture(state, bottom = bottom)
 
     private fun thread(dark: Boolean) = shot("thread-phone", dark) { Thread() }
     @Test fun threadLight() = thread(false)
     @Test fun threadDark() = thread(true)
+
+    private fun planFollowUp(dark: Boolean) = shot("plan-follow-up-phone", dark) {
+        ThreadScreenFixture(ThreadFixtures.planState, ThreadFixtures.planHost(),
+            pullRequest = org.anikodev.candywrapper.core.model.PullRequestBadge(482, "https://github.com/o/r/pull/482", "draft"))
+    }
+    @Test fun planFollowUpLight() = planFollowUp(false)
+    @Test fun planFollowUpDark() = planFollowUp(true)
+
+    private fun limited(dark: Boolean) = shot("usage-limit-held-queue-phone", dark) {
+        Thread {
+            UsageLimitBanner(org.anikodev.candywrapper.core.model.UsageLimit("run1", "2099-01-01T18:00:00Z", canSchedule = true, autoResume = false), enabled = true) {}
+            QueuedList(ThreadFixtures.queued, canSteer = false, onSteer = {}, onCancel = {}, onResume = {})
+            ThreadComposer(tray = true)
+        }
+    }
+    @Test fun limitedLight() = limited(false)
+    @Test fun limitedDark() = limited(true)
+
+    private fun workspace(dark: Boolean) = shot("new-thread-workspace-phone", dark) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.align(Alignment.BottomCenter)) { NewThreadComposer() }
+            val refs = listOf(
+                org.anikodev.candywrapper.core.sync.VcsRef("main", current = true, isDefault = true, worktreePath = "/repo"),
+                org.anikodev.candywrapper.core.sync.VcsRef("feat/sidebar-v2", current = false, isDefault = false, worktreePath = "/repo/.t3/worktrees/sidebar"),
+                org.anikodev.candywrapper.core.sync.VcsRef("fix/resume", current = false, isDefault = false, worktreePath = null),
+            )
+            WorkspaceSheet(refs, null, org.anikodev.candywrapper.core.sync.WorkspaceChoice.Worktree("main"), "/repo", {}, {})
+        }
+    }
+    @Test fun workspaceLight() = workspace(false)
+    @Test fun workspaceDark() = workspace(true)
 
     private fun approval(dark: Boolean) = shot("approval-phone", dark) {
         Thread {

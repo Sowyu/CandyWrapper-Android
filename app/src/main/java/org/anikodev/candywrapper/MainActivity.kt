@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.anikodev.candywrapper.core.timing.Timeline
+import org.anikodev.candywrapper.data.ThreadNotifier
 import org.anikodev.candywrapper.ui.App
 import org.anikodev.candywrapper.ui.CandyTheme
 import org.anikodev.candywrapper.ui.LocalArtStore
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         sharedText = intent.sharedText()
+        intent.openThread()
         // The cache usually loaded while the activity was being created. Waiting here means the
         // first frame shows the cached list; past the limit the UI starts empty and fills in.
         val readyInTime = graph.awaitReady(READY_WAIT_MS)
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.sharedText()?.let { sharedText = it }
+        intent.openThread()
     }
 
     override fun onStart() {
@@ -74,6 +77,15 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         graph.started.stop()
+    }
+
+    /** A tapped thread notification (data.ThreadNotifier) opens its thread. */
+    private fun Intent.openThread() {
+        if (action != ThreadNotifier.ACTION_OPEN_THREAD) return
+        val env = getStringExtra(ThreadNotifier.EXTRA_ENV) ?: return
+        val thread = getStringExtra(ThreadNotifier.EXTRA_THREAD) ?: return
+        Timeline.mark("notify.open", thread.take(8))
+        graph.openRequest.value = env to thread
     }
 
     /** A pairing link shared to the app as text, or opened from a tapped link. */

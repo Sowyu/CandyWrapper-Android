@@ -50,6 +50,8 @@ data class CachedThread(
     val runTurns: Map<String, RunTurn> = emptyMap(),
     /** A provider-native subagent thread's root turn. */
     val rootTurn: RootTurnStatus? = null,
+    /** Plan id to `draft`, `active`, `completed` or `superseded`. Null in a cache from before plans were kept. */
+    val plans: Map<String, String>? = null,
 )
 
 /** The thread's current settings, from `projection.thread` and every `thread.*` event. */
@@ -67,7 +69,7 @@ data class ThreadMeta(
 data class RunTurn(val ordinal: Long, val workStart: Long, val started: Boolean)
 
 @Serializable
-data class QueuedRun(val position: Int, val messageId: String)
+data class QueuedRun(val position: Int, val messageId: String, val held: Boolean = false)
 
 /**
  * Local persistence. The app implements it with SQLite; every call may block, so callers run it

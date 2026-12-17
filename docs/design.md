@@ -42,7 +42,8 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Project grouping follows the grouping setting, and scratch projects share "No project" | Always by repository; scratch projects keep their own title | The setting is per desktop client; the scratch root comes from a config the cache does not keep |
 | Sections follow the server's capabilities | Sections follow the thread's fields; only the actions check capabilities | The capabilities arrive with `server.getConfig`, after a cold start has drawn the list from the cache |
 | A remote thread shows a machine icon with a tooltip | With All machines each card names its machine | No tooltips on touch |
-| The draft block, pull request and terminal badges on cards | Not built | They need data the shell does not carry here |
+| The draft block and terminal badges on cards | Not built | They need data the shell does not carry here |
+| The pull request badge opens the thread's pull request panel, a stack or several links open a list | The badge opens the current pull request in the browser; several links show "+N" and open the current one | There is no pull request panel here yet |
 | The Working section setting syncs with the desktop client settings | Settings > Sidebar > Working section, stored on the phone, off by default as in T3 and CandyWrapper | Client settings live in each client |
 | The expanded image preview dims the page | A black full-screen viewer with pinch zoom, swipe down to close, Save and Share | A phone's photo viewer conventions; there is no pointer to zoom with |
 | Stash with a keyboard shortcut; the list restores or deletes | A bookmark button beside attach stashes the draft; it carries the stash's count, and a long press, or a tap with nothing to stash, opens the list. Each row also has Swap, which stashes the draft and restores the prompt in one step | No keyboard on a phone; swap was asked for |
@@ -60,6 +61,8 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | "Waiting on N subagents" over the composer: Details opens the Subagents side panel | Details opens the list in the same tray: each subagent's model, status and time, and a tap opens its thread over the parent | A phone has no side panel |
 | A subagent row opens the child in the right panel | It opens the child over the parent; Back and "Open parent" return, and the sidebar keeps the parent marked | No right panel on a phone |
 | Fork from a response's menu | Fork thread in the thread's ⋯ menu, from the latest stable point | Long press on a message is text selection here |
+| A "Plan ready" banner over the composer; an empty send implements the plan, a typed one refines it | Implement and Refine buttons on the plan card; Refine opens a field in the card | The composer is shared with other work, and a button says what it sends |
+| The draft's branch toolbar: environment mode, branch picker, worktree base | One "Where the thread runs" chip on the new-thread screen: the current checkout (default), the checkout on another branch, or a new worktree from a branch; local branches only | Remote branches and worktree naming are rare on a phone |
 | The machine switcher (not in T3) | Lists All machines first when there are several, and starts there | The phone reads several computers; T3's sidebar always merges every connected environment |
 
 ## Redesign (Experimental)

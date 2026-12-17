@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -72,6 +74,8 @@ import kotlinx.coroutines.launch
 import org.anikodev.candywrapper.AppGraph
 import org.anikodev.candywrapper.core.diff.ItemDetail
 import org.anikodev.candywrapper.core.model.StatusPill
+import org.anikodev.candywrapper.core.model.UsageLimit
+import org.anikodev.candywrapper.core.model.PullRequestBadge
 import org.anikodev.candywrapper.core.sync.Commands
 import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.sync.ConnectionState
@@ -88,6 +92,8 @@ import org.anikodev.candywrapper.core.model.Subagents
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.anikodev.candywrapper.core.sync.UploadedAttachment
+import org.anikodev.candywrapper.core.sync.VcsRef
+import org.anikodev.candywrapper.core.sync.WorkspaceChoice
 import org.anikodev.candywrapper.core.timing.Timeline
 
 /** The most images one message takes from the picker; T3's limit is 100, a phone needs fewer. */
@@ -135,6 +141,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val live = connection is ConnectionState.Live
 
     var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var draft by rememberSaveable(threadId) { mutableStateOf("") }
     val files = remember(threadId) { mutableStateListOf<PickedFile>() }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -235,6 +242,18 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
         for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
     }
 
+    // Implement and Refine on the plan card, while nothing waits on the user and nothing is sending.
+    val planRow = state.actionablePlanId
+    val planEnabled = live && busy == null && state.pending.isEmpty()
+    val followUp = remember(planRow, planEnabled) {
+        planRow?.let { id ->
+            PlanFollowUp(id, planEnabled,
+                implement = { act("Sending") { thread.implementPlan() } },
+                refine = { notes -> act("Sending") { thread.refinePlan(notes) } })
+        }
+    }
+    SideEffect { host.planFollowUp = followUp }
+
     // "Catching up" only when it takes long enough to notice, so a quick resume does not flash it.
     var slowSync by remember { mutableStateOf(false) }
     LaunchedEffect(state.phase) {
@@ -304,8 +323,10 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             },
             onDiff = { d -> nav.push(Screen.Diff(envId, threadId, d.checkpointId, d.title)) },
             banner = parentId?.let { id -> { ParentLink(shell.find(envId, id)?.title ?: "Parent thread", ::openParent) } },
+            pullRequest = summary?.pullRequest,
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
+                MenuItem("Regenerate title", Icons.Sparkles, enabled = live) { close(); act(null) { session.dispatch(Commands.regenerateTitle(threadId)) } }
                 if (state.lineage?.providerNative != true) {
                     MenuItem("Fork thread", Icons.GitFork, enabled = live, detail = "A new thread with this conversation so far") {
                         close()
@@ -332,6 +353,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     close()
                     act(null) { session.dispatch(Commands.archive(threadId)); nav.reset(Screen.Main(envId, null)) }
                 }
+                MenuItem("Delete", Icons.Trash2, destructive = true, enabled = live) { close(); deleting = true }
             },
         ) {
             val pending = state.pending.firstOrNull()
@@ -365,6 +387,11 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     onClose = { stashOpen = false },
                 )
             }
+            summary?.limit?.let { limit ->
+                UsageLimitBanner(limit, enabled = live && busy == null) { on ->
+                    act(null) { session.dispatch(Commands.limitRecovery(threadId, limit.runId, limit.resetAt ?: return@act, on)) }
+                }
+            }
             when {
                 pending != null && pending.isQuestion -> QuestionPanel(pending, busy != null || !live,
                     onAnswer = { answers -> act(null) { thread.answer(pending.requestId, answers) } },
@@ -372,7 +399,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 pending != null -> ApprovalPanel(pending, busy != null || !live) { decision -> act(null) { thread.approve(pending.requestId, decision) } }
                 state.queued.isNotEmpty() -> QueuedList(state.queued, canSteer = state.stoppableRunId != null,
                     onSteer = { runId -> act(null) { thread.steerQueued(runId) } },
-                    onCancel = { runId -> act(null) { thread.cancelQueued(runId) } })
+                    onCancel = { runId -> act(null) { thread.cancelQueued(runId) } },
+                    onResume = if (state.queueHeld && live) ({ act(null) { thread.resumeQueue() } }) else null)
             }
             Composer(
                 text = draft, onText = { draft = it },
@@ -432,8 +460,37 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 act(null) { thread.rename(title) }
             }
         }
+        if (deleting) {
+            DeleteThreadSheet(state.title ?: summary?.title ?: "Thread", onDismiss = { deleting = false }) {
+                deleting = false
+                act(null) { session.dispatch(Commands.delete(threadId)); nav.reset(Screen.Main(envId, null)) }
+            }
+        }
         viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
     } }
+}
+
+/**
+ * T3's `UsageLimitRecoveryBanner`: when the limit resets, and the auto-resume switch while it can
+ * still be scheduled. The copy changes once, at the reset, so it waits for that moment instead of ticking.
+ */
+@Composable
+fun UsageLimitBanner(limit: UsageLimit, enabled: Boolean, onAutoResume: (Boolean) -> Unit) {
+    var now by remember(limit) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(limit, now) {
+        val wait = limit.resetAtMs - now
+        if (wait > 0) { delay(wait + 50); now = System.currentTimeMillis() }
+    }
+    val action = when {
+        !limit.canSchedule || limit.resetAtMs <= now -> null
+        limit.autoResume -> "Cancel auto-resume"
+        else -> "Resume at reset"
+    }
+    Alert(
+        limit.description(now, ::clockTime), NoticeTone.WARNING, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        title = "Usage limit reached",
+        action = action?.takeIf { enabled }, onAction = { onAutoResume(!limit.autoResume) },
+    )
 }
 
 /**
@@ -458,6 +515,7 @@ fun ThreadView(
     onDiff: (DiffTotals) -> Unit = {},
     /** A line under the header, such as a subagent's way back to its parent. */
     banner: (@Composable () -> Unit)? = null,
+    pullRequest: PullRequestBadge? = null,
     bottom: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Candy.colors
@@ -479,6 +537,7 @@ fun ThreadView(
                     Menu(actions, { actions = false }, alignEnd = true, minWidth = 220.dp) { menu { actions = false } }
                 }
             }
+            pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp), size = 16.dp) }
             if (c.redesign) {
                 val diff = remember(state.items) { latestDiff(state.items) }
                 HeaderPill(diff, onDiff, actionsButton)
@@ -620,6 +679,23 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     var model by remember { mutableStateOf(server.modelForNewThread(null)) }
     var runtimeMode by rememberSaveable { mutableStateOf<String?>(null) }
     var interactionMode by rememberSaveable { mutableStateOf("default") }
+    // Where the thread runs: the checkout as it is unless the user picks a branch or a new worktree.
+    var workspace by remember { mutableStateOf<WorkspaceChoice>(WorkspaceChoice.Local) }
+    var picking by remember { mutableStateOf(false) }
+    var refs by remember { mutableStateOf<List<VcsRef>?>(null) }
+    var refsError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(picking) {
+        val root = project?.workspaceRoot?.ifBlank { null }
+        if (!picking || root == null || refs != null) return@LaunchedEffect
+        refsError = null
+        try {
+            refs = VcsRef.parse(session.request("vcs.listRefs", Commands.listRefs(root)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            refsError = EnvironmentSession.describe(e)
+        }
+    }
     val files = remember { mutableStateListOf<PickedFile>() }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -647,10 +723,21 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
                 val uploaded = uploadAll(context, session, files.toList()) { busy = it }
                 busy = "Starting"
                 val threadId = Commands.newId()
-                session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
-                session.dispatch(Commands.sendMessage(threadId, text, uploaded,
-                    titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
-                Timeline.mark("thread.created", threadId.take(8))
+                val strategy = workspace.strategy()
+                if (strategy == null) {
+                    session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
+                    session.dispatch(Commands.sendMessage(threadId, text, uploaded,
+                        titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
+                    Timeline.mark("thread.created", threadId.take(8))
+                } else {
+                    // A worktree is made before the call returns, so it gets longer than a command.
+                    busy = if (workspace is WorkspaceChoice.Worktree) "Creating the worktree" else "Starting"
+                    val start = Timeline.nowMs()
+                    session.request("orchestration.launchThread",
+                        Commands.launchThread(threadId, projectId, m, settings.runtimeMode, settings.interactionMode, strategy, text, uploaded),
+                        timeoutMs = 120_000)
+                    Timeline.span("thread.launched", start, threadId.take(8))
+                }
                 nav.reset(Screen.Main(envId, threadId))
             } catch (e: CancellationException) {
                 throw e
@@ -663,7 +750,7 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     }
 
     ArtEmphasisEffect(ArtEmphasis.HERO)
-    CompositionLocalProvider(LocalImages provides images) { Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
+    CompositionLocalProvider(LocalImages provides images) { Box(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
         TopBar("New thread", onBack = { nav.pop() }, subtitle = if (live) null else connection.label(), titleLead = project?.let { p -> { ProjectIcon(p, p.title) } })
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -676,6 +763,12 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
             if (project?.workspaceRoot?.isNotBlank() == true) {
                 Spacer(Modifier.height(6.dp))
                 Txt(project.workspaceRoot, CandyType.monoSmall, c.mutedForeground, maxLines = 2)
+            }
+        }
+        if (project?.workspaceRoot?.isNotBlank() == true) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
+                SelectChip(workspace.label, icon = if (workspace is WorkspaceChoice.Worktree) Icons.FolderPlus else Icons.GitBranch,
+                    description = "Where the thread runs", enabled = live, open = picking, labelMax = 260.dp) { picking = true }
             }
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
@@ -702,6 +795,38 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
             }
         }
     }
+    if (picking) {
+        WorkspaceSheet(refs, refsError, workspace, project?.workspaceRoot.orEmpty(), onDismiss = { picking = false }) { workspace = it; picking = false }
+    }
+    }
     viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
+    }
+}
+
+/**
+ * Where a new thread runs (T3's branch toolbar on a draft): the checkout as it is, the checkout on
+ * another branch, or a new worktree from a branch.
+ */
+@Composable
+fun BoxScope.WorkspaceSheet(refs: List<VcsRef>?, error: String?, choice: WorkspaceChoice, projectRoot: String, onDismiss: () -> Unit, onPick: (WorkspaceChoice) -> Unit) {
+    val c = Candy.colors
+    var worktree by remember { mutableStateOf(choice is WorkspaceChoice.Worktree) }
+    Sheet(onDismiss, "Where the thread runs") {
+        ListRow("Current checkout", icon = Icons.Laptop, detail = "The project folder as it is", selected = choice == WorkspaceChoice.Local) { onPick(WorkspaceChoice.Local) }
+        SwitchRow("New worktree", worktree, detail = "Work on a copy, starting from the branch you pick", icon = Icons.FolderPlus) { worktree = it }
+        GroupLabel(if (worktree) "Start the worktree from" else "Switch the checkout to", Modifier.padding(horizontal = 24.dp))
+        when {
+            error != null -> Txt("Could not list branches: $error", CandyType.sm, c.errorForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            refs == null -> Txt("Loading branches", CandyType.sm, c.mutedForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            refs.isEmpty() -> Txt("No branches. The project may not be a Git repository.", CandyType.sm, c.mutedForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            else -> for (ref in refs) {
+                val pick = if (worktree) WorkspaceChoice.Worktree(ref.name) else WorkspaceChoice.Branch(ref, projectRoot)
+                val detail = listOfNotNull(
+                    "current".takeIf { ref.current }, "default".takeIf { ref.isDefault && !ref.current },
+                    ref.worktreePath?.takeIf { !ref.current && it.trimEnd('/') != projectRoot.trimEnd('/') }?.let { "in $it" },
+                ).joinToString(" · ").ifEmpty { null }
+                ListRow(ref.name, icon = Icons.GitBranch, detail = detail, selected = pick == choice) { onPick(pick) }
+            }
+        }
     }
 }
