@@ -12,7 +12,11 @@ import org.anikodev.candywrapper.core.json.WireJson
 
 /** An image kept with a stashed prompt: its file inside the stash's `images` directory. */
 @Serializable
-data class StashImage(val id: String, val name: String, val mimeType: String, val sizeBytes: Long, val file: String)
+data class StashImage(
+    val id: String, val name: String, val mimeType: String, val sizeBytes: Long, val file: String,
+    /** The composer's id for it, which its chip in [StashEntry.prompt] names. */
+    val draftId: String? = null,
+)
 
 /** One stashed prompt (T3 `PromptStashEntry`): the text and the images it was stashed with. */
 @Serializable
@@ -31,10 +35,10 @@ data class StashEntry(val id: String, val createdAtMs: Long, val prompt: String,
 }
 
 /** An image for a new entry: its bytes are copied into the stash, since the picker's grant does not last. */
-class NewStashImage(val name: String, val mimeType: String, val bytes: ByteArray)
+class NewStashImage(val name: String, val mimeType: String, val bytes: ByteArray, val draftId: String? = null)
 
 /** A restored image, moved out of the stash into [file] so the composer can send it. */
-data class RestoredImage(val file: File, val name: String, val mimeType: String, val sizeBytes: Long)
+data class RestoredImage(val file: File, val name: String, val mimeType: String, val sizeBytes: Long, val draftId: String? = null)
 
 data class Restored(val prompt: String, val images: List<RestoredImage>) {
     /**
@@ -128,7 +132,7 @@ class PromptStash(
             for ((i, image) in newImages.withIndex()) {
                 val name = "$id-$i"
                 atomicWrite(File(images, name), image.bytes)
-                written += StashImage("$id-$i", image.name, image.mimeType, image.bytes.size.toLong(), name)
+                written += StashImage("$id-$i", image.name, image.mimeType, image.bytes.size.toLong(), name, image.draftId)
             }
         } catch (e: IOException) {
             written.forEach { File(images, it.file).delete() }
@@ -154,7 +158,7 @@ class PromptStash(
         val from = File(images, image.file)
         val to = File(restored, image.file)
         if (!from.renameTo(to)) return@mapNotNull null
-        RestoredImage(to, image.name, image.mimeType, image.sizeBytes)
+        RestoredImage(to, image.name, image.mimeType, image.sizeBytes, image.draftId)
     }
 
     private fun removeImages(entry: StashEntry) = entry.images.forEach { File(images, it.file).delete() }

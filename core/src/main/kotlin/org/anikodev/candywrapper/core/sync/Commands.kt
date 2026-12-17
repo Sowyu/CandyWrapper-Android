@@ -10,11 +10,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.anikodev.candywrapper.core.composer.ContextReferences
 import org.anikodev.candywrapper.core.model.ModelSelection
 
-/** An uploaded attachment for `message.dispatch` (`ChatAttachment`, protocol.md 7.3). */
-data class UploadedAttachment(val id: String, val name: String, val mimeType: String, val sizeBytes: Long) {
-    val type: String get() = if (mimeType.startsWith("image/")) "image" else "file"
+/**
+ * An uploaded attachment for `message.dispatch` (`ChatAttachment`, protocol.md 7.3). [contextId] is
+ * its chip's id in the prompt; with one, the message also carries the record that binds the chip to
+ * the upload (`buildMessageContext`).
+ */
+data class UploadedAttachment(val id: String, val name: String, val mimeType: String, val sizeBytes: Long, val contextId: String? = null) {
+    val type: String get() = ContextReferences.attachmentKind(mimeType)
 }
 
 /** How a message sent during a run should land. [AUTO] lets the server or the provider's capabilities decide. */
@@ -81,6 +86,7 @@ object Commands {
         put("messageId", messageId)
         put("text", text)
         put("attachments", attachmentsJson(attachments))
+        contextJson(attachments)?.let { put("context", it) }
         titleSeed?.trim()?.takeIf { it.isNotEmpty() }?.let { put("titleSeed", it) }
         model?.let { put("modelSelection", it.toJson()) }
         sourcePlanId?.let { planId -> put("sourcePlanRef", buildJsonObject { put("threadId", threadId); put("planId", planId) }) }
@@ -255,8 +261,14 @@ object Commands {
             put("messageId", messageId)
             put("text", text)
             put("attachments", attachmentsJson(attachments))
+            contextJson(attachments)?.let { put("context", it) }
         })
     }
+
+    /** `context` for the attachments' chips, or null so the optional key stays out (protocol.md 3). */
+    private fun contextJson(attachments: List<UploadedAttachment>) = ContextReferences.messageContext(
+        attachments.mapNotNull { a -> a.contextId?.let { ContextReferences.attachmentRecord(it, a.id, a.name, a.mimeType, a.sizeBytes) } },
+    )
 
     private fun attachmentsJson(attachments: List<UploadedAttachment>) = buildJsonArray {
         for (a in attachments) add(buildJsonObject {
