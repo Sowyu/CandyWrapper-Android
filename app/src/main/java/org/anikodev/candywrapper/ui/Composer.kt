@@ -37,6 +37,9 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.LaunchedEffect
@@ -48,9 +51,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.roundToIntRect
+import org.anikodev.candywrapper.core.composer.ContextReference
+import org.anikodev.candywrapper.core.composer.ContextReferences
 import org.anikodev.candywrapper.core.composer.SlashAction
 import org.anikodev.candywrapper.core.composer.SlashItem
 import org.anikodev.candywrapper.core.composer.SlashMenu
@@ -97,14 +103,71 @@ import org.anikodev.candywrapper.core.model.Ultrathink
 /** The thread's model and modes as the composer shows them. */
 data class ComposerSettings(val model: ModelSelection?, val runtimeMode: String, val interactionMode: String)
 
-/** An image, file or voice note picked for the next message, read when it is sent. */
-data class PickedFile(val uri: Uri, val name: String, val mimeType: String, val sizeBytes: Long) {
+/**
+ * An image, file or voice note picked for the next message, read when it is sent. [id] is the
+ * draft's id for it, which names its chip in the prompt.
+ */
+data class PickedFile(val uri: Uri, val name: String, val mimeType: String, val sizeBytes: Long, val id: String = UUID.randomUUID().toString()) {
+    /** Its chip in the prompt (`imageContextReference` / `fileContextReference`). */
+    val reference: ContextReference get() = ContextReferences.attachment(id, name, mimeType)
     /** Drawn as a thumbnail pill; anything else keeps the file chip. */
     val isImage: Boolean get() = Media.isRasterMime(mimeType)
     val ref: ImageRef.Local get() = ImageRef.Local("local:$uri", name, uri.toString())
     /** A video, sound or page, which the composer plays or opens instead of a plain chip. */
     val media: MediaItem? get() = (Media.kindOfMime(mimeType) ?: Media.mimeOfName(name)?.let(Media::kindOfMime))
         ?.takeIf { it != MediaKind.IMAGE }?.let { MediaItem(it, ref, mimeType, null) }
+}
+
+/** A chip edits as one piece: a backspace or selection that cuts into one removes all of it. */
+private val WholeChips = InputTransformation {
+    val before = originalText.toString()
+    if (!before.contains(ContextReferences.HREF_PREFIX)) return@InputTransformation
+    ContextReferences.wholeChipEdit(before, toString())?.let { (next, cursor) -> replace(0, length, next); selection = TextRange(cursor) }
+}
+
+/** The field shows each reference as its name on a tint (T3's inline chip); the prompt keeps the Markdown. */
+private fun chipsAsLabels(style: SpanStyle) = OutputTransformation {
+    val text = toString()
+    if (!text.contains(ContextReferences.HREF_PREFIX)) return@OutputTransformation
+    for (o in ContextReferences.occurrences(text).asReversed()) {
+        val label = "\u00A0" + ContextReferences.middleTruncate(o.label) + "\u00A0"
+        replace(o.start, o.end, label)
+        addStyle(style, o.start, o.start + label.length)
+    }
+}
+
+/**
+ * The composer's caret, for chips that land after the picker closes (T3 `insertAttachmentReferencesForDraft`,
+ * CandyWrapper `addFiles`). Edits go through the field, so the screen's draft follows as it does for typing.
+ */
+class ComposerCaret {
+    internal var field: TextFieldState? = null
+
+    /** Puts the picks' chips at the caret: a file always, an image only when the prompt has text beside chips. */
+    fun insertChips(picked: List<PickedFile>) {
+        val field = field ?: return
+        val text = field.text.toString()
+        val imagesGetChips = ContextReferences.strip(text).isNotBlank()
+        val refs = picked.map { it.reference }.filter { imagesGetChips || it.kind != "image" }
+        if (refs.isEmpty()) return
+        val (next, cursor) = ContextReferences.insert(text, field.selection.min, field.selection.max, refs)
+        field.edit { replace(0, length, next); selection = TextRange(cursor) }
+    }
+
+    /** A removed attachment takes every chip that points at it (`removeComposerImage`). */
+    fun removeChips(f: PickedFile) {
+        val field = field ?: return
+        val text = field.text.toString()
+        val (next, cursor) = ContextReferences.remove(text, f.reference.contextId)
+        if (next != text) field.edit { replace(0, length, next); selection = TextRange(cursor) }
+    }
+}
+
+/** A file exists only as its chip: deleting the chip's text drops the file (CandyWrapper `pruneUnreferencedFiles`). */
+fun dropUnchipped(before: String, after: String, files: MutableList<PickedFile>) {
+    if (!before.contains(ContextReferences.HREF_PREFIX)) return
+    val gone = ContextReferences.ids(before) - ContextReferences.ids(after).toSet()
+    if (gone.isNotEmpty()) files.removeAll { it.reference.kind == "file" && it.reference.contextId in gone }
 }
 
 /** The composer's menus. */
@@ -248,6 +311,8 @@ fun Composer(
     footer: (@Composable RowScope.() -> Unit)? = null,
     onAttachFiles: (() -> Unit)? = null,
     onVoice: ((note: PickedFile, send: Boolean) -> Unit)? = null,
+    /** Where the screen puts attachment chips; the field binds it. */
+    caret: ComposerCaret? = null,
     /** The composer holds a queued message: Send saves it (`queued-run.edit`) and shows a check. */
     editingQueued: Boolean = false,
     /** `followUpBehavior`: during a run Send steers instead of queueing, and the menu offers Queue. */
@@ -257,6 +322,7 @@ fun Composer(
     val images = LocalImages.current
     // The field edits its own state; the screen's draft follows it, and a send, restore or stash sets it back.
     val field = rememberTextFieldState(text)
+    SideEffect { caret?.field = field }
     val sent = remember { arrayOf(text) }
     val latestOnText by rememberUpdatedState(onText)
     SideEffect { if (text != sent[0]) { sent[0] = text; field.setTextAndPlaceCursorAtEnd(text) } }
@@ -356,6 +422,8 @@ fun Composer(
                         }
                     },
                 enabled = locked == null,
+                inputTransformation = WholeChips,
+                outputTransformation = remember(c.primary) { chipsAsLabels(SpanStyle(color = c.primary, background = c.primary.copy(alpha = 0.12f))) },
                 textStyle = CandyType.chat.merge(TextStyle(color = c.foreground)),
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
