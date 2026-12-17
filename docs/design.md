@@ -56,8 +56,9 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Skill badges in the `/` menu carry a lucide glyph | The source word only (Personal, Repo, System) | `user-round` is not in CandyWrapper's icon set |
 | The `/` menu scans the thread's worktree for commands and skills | It scans the project's checkout | The client does not read the thread's worktree path |
 | `/usage-limits` opens the usage panel | Not offered | The server adds it only for clients that ask, and there is no panel here |
-| Subagent rows in the chat show a spinner while they run | A still loader glyph; the elapsed time is what moves | Nothing spins without progress |
-| "Waiting on N subagents" over the composer: Details opens the Subagents side panel | Details opens the list in the same tray: each subagent's model, status and time, and a tap opens its thread over the parent | A phone has no side panel |
+| T3 web 6316 draws subagents in the chat as plain rows | Each is T3 desktop's bordered card (12dp radius): status dot, title, "· Working" in the status colour, the elapsed time and a chevron, then the provider glyph and "Claude · Opus 5.5 · Medium". Taken from a desktop screenshot; no checked-out source has it yet | The user asked for the desktop card |
+| The desktop card's time reads "7.8s" | Whole seconds ("7s"), ticking once a second and only while the subagent runs | Nothing repaints faster than it must |
+| CandyWrapper's background work banner over the composer: Details opens the Background work dialog | The same 24dp banner (dashed circle, 12dp medium title, muted titles, Details and Stop); Details lists the subagents in the tray, drawn as the card's two lines, and a tap opens its thread over the parent | A phone has no dialog room to spare and no side panel |
 | A subagent row opens the child in the right panel | It opens the child over the parent; Back and "Open parent" return, and the sidebar keeps the parent marked | No right panel on a phone |
 | Fork from a response's menu | Fork thread in the thread's ⋯ menu, from the latest stable point | Long press on a message is text selection here |
 | The machine switcher (not in T3) | Lists All machines first when there are several, and starts there | The phone reads several computers; T3's sidebar always merges every connected environment |

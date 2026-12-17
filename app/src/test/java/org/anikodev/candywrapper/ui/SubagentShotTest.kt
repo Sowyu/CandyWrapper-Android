@@ -7,6 +7,9 @@ import org.anikodev.candywrapper.core.model.ThreadLineage
 import org.anikodev.candywrapper.core.model.TurnRow
 import org.anikodev.candywrapper.core.sync.ThreadSession
 import org.anikodev.candywrapper.core.sync.TimelineRow
+import androidx.compose.runtime.CompositionLocalProvider
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,8 +26,9 @@ class SubagentShotTest {
     private val records = names.mapIndexed { i, n ->
         SubagentRecord(
             "a$i", childThreadId = "child-$i", runId = "run1", origin = "app_owned", driver = if (i == 2) "codex" else "claudeAgent",
-            providerInstanceId = if (i == 2) "codex" else "claude", title = n, model = if (i == 2) "gpt-6-astra" else "claude-sonnet-5-5",
+            providerInstanceId = if (i == 2) "codex" else "claude", title = n, model = if (i == 2) "gpt-6-astra" else if (i == 0) "claude-opus-5-5" else "claude-sonnet-5-5",
             status = statuses[i], startedAt = now - (16 - i) * 1_000L, completedAt = if (i >= 3) now - 2_000 else 0,
+            effort = if (i == 2) "high" else "medium",
         )
     }
 
@@ -51,6 +55,29 @@ class SubagentShotTest {
             ThreadShotTest.ThreadComposer(running = true, tray = true)
         }
     }
+    /** The same parent under Redesign: the cards follow its colours, and the strip floats as Redesign's card. */
+    private fun redesignShot(dark: Boolean) {
+        wallClock = { Fixtures.NOW }
+        captureRoboImage(
+            "src/test/snapshots/redesign/subagent-parent-phone.${if (dark) "dark" else "light"}.png",
+            RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f)),
+        ) {
+            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = true)) {
+                CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons) {
+                    ThreadView(
+                        title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
+                        state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
+                    ) {
+                        SubagentStripView(strip(), { id, slug -> ThreadFixtures.server.provider(id)?.model(slug)?.name }, onOpen = {}, onStop = {})
+                        ThreadShotTest.ThreadComposer(running = true, tray = true)
+                    }
+                }
+            }
+        }
+    }
+    @Test fun redesignLight() = redesignShot(false)
+    @Test fun redesignDark() = redesignShot(true)
+
     @Test fun parentLight() = parentShot(false, false)
     @Test fun parentDark() = parentShot(true, false)
     @Test fun stripOpenLight() = parentShot(false, true)

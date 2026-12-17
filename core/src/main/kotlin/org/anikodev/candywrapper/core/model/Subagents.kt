@@ -28,6 +28,8 @@ data class SubagentRecord(
     val status: String,
     val startedAt: Long = 0,
     val completedAt: Long = 0,
+    /** `modelSelection`'s reasoning effort option, raw ("medium", "xhigh"). */
+    val effort: String? = null,
 ) {
     val live: Boolean get() = Subagents.isWorkActive(status)
 
@@ -50,6 +52,8 @@ data class SubagentRecord(
                 status = if (raw == "idle" && o.bool("parked") == true) "waiting" else raw,
                 startedAt = ThreadSummary.time(o.str("startedAt")),
                 completedAt = ThreadSummary.time(o.str("completedAt")),
+                effort = ModelSelection.from(o.obj("modelSelection"))?.options
+                    ?.firstOrNull { it.id in Subagents.EFFORT_OPTIONS }?.text?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -104,6 +108,7 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
         val model: String?,
         val startedAt: Long,
         val completedAt: Long,
+        val effort: String? = null,
     ) {
         val finished: Boolean get() = status == Status.DONE || status == Status.FAILED
         val label: String get() = "Subagent $number"
@@ -170,7 +175,7 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
                 }
                 val row = Row(
                     record.id, index + 1, record.childThreadId, Subagents.displayTitle(child?.title ?: record.title), status,
-                    record.driver, record.providerInstanceId, record.model, agent.startedAt, agent.completedAt,
+                    record.driver, record.providerInstanceId, record.model, agent.startedAt, agent.completedAt, record.effort,
                 )
                 if (agent.live) active += row else if (record.runId != null && record.runId in latestTurn) finished += row
             }
@@ -190,6 +195,47 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
 
 /** Labels and times for subagents, after T3's `subagentDisplay.ts`, `orchestrationTiming.ts` and `AgentElapsed.tsx`. */
 object Subagents {
+    /** The option ids providers use for reasoning effort: Claude's `effort`, Codex's `reasoningEffort`. */
+    val EFFORT_OPTIONS = setOf("effort", "reasoningEffort")
+
+    /** A card's status word and tone, after the T3 desktop card ("· Working"). */
+    enum class Tone { ACTIVE, DONE, FAILED, QUIET }
+
+    fun cardStatus(status: String): Pair<String, Tone> = when (status) {
+        "pending" -> "Queued" to Tone.ACTIVE
+        "running" -> "Working" to Tone.ACTIVE
+        "waiting" -> "Waiting" to Tone.ACTIVE
+        "idle" -> "Idle" to Tone.QUIET
+        "completed" -> "Done" to Tone.DONE
+        "failed", "error" -> "Failed" to Tone.FAILED
+        else -> "Stopped" to Tone.QUIET
+    }
+
+    /** The provider's name from its driver, as the card's second line shows it. */
+    fun providerName(driver: String?): String? = when (driver) {
+        null, "" -> null
+        "claudeAgent", "claude" -> "Claude"
+        "codex" -> "Codex"
+        "opencode" -> "OpenCode"
+        else -> driver.replaceFirstChar { it.uppercase() }
+    }
+
+    /** "Opus 5.5" for `claude-opus-5-5` (the provider is already named), "GPT-6 Astra" for `gpt-6-astra`. */
+    fun cardModelName(slug: String): String {
+        val gpt = Regex("^(?i)gpt-([\\d.]+)(?:-(.+))?$").matchEntire(slug)
+        if (gpt != null) {
+            val rest = gpt.groupValues[2].split("-").filter { it.isNotEmpty() }.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            return "GPT-" + gpt.groupValues[1] + if (rest.isEmpty()) "" else " $rest"
+        }
+        return modelSlugName(slug).removePrefix("Claude ")
+    }
+
+    /** "Medium", "Extra high" for `xhigh`. */
+    fun effortLabel(value: String): String = if (value == "xhigh") "Extra high" else value.replaceFirstChar { it.uppercase() }
+
+    /** The card's second line: "Claude · Opus 5.5 · Medium", leaving out what the record lacks. */
+    fun cardDetail(driver: String?, model: String?, effort: String?): String =
+        listOfNotNull(providerName(driver), model?.let(::cardModelName), effort?.let(::effortLabel)).joinToString(" · ")
     /** `isOrchestrationV2WorkActive`. */
     fun isWorkActive(status: String) = status == "pending" || status == "running" || status == "waiting"
 

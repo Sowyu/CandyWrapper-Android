@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,21 +36,22 @@ import org.anikodev.candywrapper.core.sync.TimelineRow
 private val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 /**
- * Subagents inline with the turn's work (T3 6316 `TimelineV2EventRow`, the Mac's `SubagentCardRowView`): the
- * provider's glyph, the title, then the elapsed time and a status glyph. A row opens its child thread. Past
- * three, "Show N more" opens the rest.
+ * Subagents inline with the turn's work, drawn as T3 desktop's subagent card: a bordered card per subagent with
+ * the status dot, the title, "· Working" and the elapsed time on the first line, and the provider's glyph with
+ * "Claude · Opus 5.5 · Medium" on the second. A card opens its child thread. Past three, "Show N more" opens
+ * the rest (`TimelineV2EventRow`).
  */
 @Composable
 fun SubagentGroupView(group: SubagentGroup, host: TimelineHost) {
     val all = host.isOpen(group.key)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (r in if (all) group.rows else group.shown) SubagentCard(r, host.subagents[r.row.subagentId], host.openThread)
         if (group.hidden > 0) {
             val c = Candy.colors
             Txt(
                 if (all) "Show less" else "Show ${group.hidden} more", CandyType.sm, c.mutedForeground,
                 modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(Radius.md))
-                    .clickable(role = Role.Button) { host.toggle(group.key) }.padding(start = 32.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    .clickable(role = Role.Button) { host.toggle(group.key) }.padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
     }
@@ -62,49 +64,90 @@ private fun SubagentCard(item: TimelineRow, record: SubagentRecord?, open: (Stri
     // The record follows the child's live state; the turn item is the fallback until it arrives.
     val status = record?.status ?: row.status
     val child = row.childThreadId ?: record?.childThreadId
-    val (glyph, tint) = providerIcon(row.driver ?: record?.driver)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(Radius.md))
+    val (word, tone) = Subagents.cardStatus(status)
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.border, shape)
             .let { if (child != null) it.clickable(role = Role.Button, onClickLabel = "Open subagent") { open(child) } else it }
-            .padding(horizontal = 2.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
     ) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(glyph, tint, 16.dp) }
-        Txt(Subagents.displayTitle(record?.title?.takeIf { row.title == "Subagent" } ?: row.title), CandyType.sm, c.foreground, maxLines = 1, modifier = Modifier.weight(1f))
-        SubagentElapsed(status, record?.startedAt ?: 0, record?.completedAt ?: 0)
-        StatusGlyph(status)
+        SubagentLines(
+            title = Subagents.displayTitle(record?.title?.takeIf { row.title == "Subagent" } ?: row.title),
+            word = word, wordColor = toneText(tone), dotColor = toneDot(tone),
+            status = status, startedAt = record?.startedAt ?: 0, completedAt = record?.completedAt ?: 0,
+            driver = row.driver ?: record?.driver,
+            detail = Subagents.cardDetail(row.driver ?: record?.driver, record?.model, record?.effort),
+            chevron = child != null,
+        )
     }
+}
+
+/**
+ * A subagent's two lines, shared by the timeline's card and the strip's Details list: the dot, title, status word,
+ * elapsed time and chevron, then the provider's glyph and the model under the title.
+ */
+@Composable
+private fun SubagentLines(
+    title: String, word: String, wordColor: Color, dotColor: Color, status: String, startedAt: Long, completedAt: Long,
+    driver: String?, detail: String, chevron: Boolean,
+) {
+    val c = Candy.colors
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(DOT_CELL, 20.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Txt(title, CandyType.smMedium, c.foreground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Txt("·", CandyType.sm, c.mutedForeground)
+                Txt(word, CandyType.sm, wordColor, maxLines = 1)
+                SubagentElapsed(status, startedAt, completedAt)
+            }
+            if (chevron) Icon(Icons.ChevronRight, c.mutedForeground, 16.dp, Modifier.padding(start = 6.dp))
+        }
+        if (detail.isNotEmpty()) Row(Modifier.padding(start = DOT_CELL), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val (glyph, tint) = providerIcon(driver?.ifEmpty { null })
+            Icon(glyph, tint, 13.dp)
+            Txt(detail, CandyType.sm, c.mutedForeground, maxLines = 1)
+        }
+    }
+}
+
+/** The dot's width plus the gap to the title; the second line starts under the title. */
+private val DOT_CELL = 17.dp
+
+@Composable
+private fun toneDot(tone: Subagents.Tone): Color = when (tone) {
+    Subagents.Tone.ACTIVE -> Candy.colors.info
+    Subagents.Tone.DONE -> Candy.colors.success
+    Subagents.Tone.FAILED -> Candy.colors.error
+    Subagents.Tone.QUIET -> Candy.colors.mutedForeground
+}
+
+@Composable
+private fun toneText(tone: Subagents.Tone): Color = when (tone) {
+    Subagents.Tone.ACTIVE -> Candy.colors.infoForeground
+    Subagents.Tone.DONE -> Candy.colors.successForeground
+    Subagents.Tone.FAILED -> Candy.colors.errorForeground
+    Subagents.Tone.QUIET -> Candy.colors.mutedForeground
 }
 
 /** The compact elapsed time: it ticks with the shared ticker only while the subagent runs. */
 @Composable
 private fun SubagentElapsed(status: String, startedAt: Long, completedAt: Long) {
     val c = Candy.colors
-    val style = CandyType.xs.merge(Tabular)
+    val style = CandyType.sm.merge(Tabular)
     if (startedAt <= 0) return
     if (Subagents.isWorkActive(status)) TickingText(startedAt, Subagents::compactElapsed, style, c.mutedForeground)
     else Subagents.elapsed(status, startedAt, completedAt, 0)?.let { Txt(it, style, c.mutedForeground) }
 }
 
-/** A still status glyph: nothing here spins without progress (AGENTS.md). */
-@Composable
-private fun StatusGlyph(status: String) {
-    val c = Candy.colors
-    val (icon, tint) = when (status) {
-        "pending", "running" -> Icons.LoaderCircle to c.mutedForeground
-        "waiting", "idle" -> Icons.CircleDashed to c.mutedForeground
-        "completed" -> Icons.CircleCheck to c.successForeground
-        "failed", "error" -> Icons.CircleX to c.errorForeground
-        else -> Icons.CircleX to c.mutedForeground
-    }
-    Icon(icon, tint, 14.dp, Modifier.padding(end = 4.dp), description = Subagents.statusLabel(status))
-}
-
 /**
- * The line over the composer while subagents run (T3 6316, "Waiting on 3 subagents Check the tests, Read
- * the docs Details Stop"). Details opens the list: each subagent with its model, status and time, and a
- * tap opens its thread. Stop interrupts the parent's run, which stops its subagents.
+ * The line over the composer while subagents run, as CandyWrapper's background work banner draws it
+ * (ComposerNoticeBannerView, ComposerController `updateBackgroundWorkBanner`): a 24dp row with the dashed
+ * circle, "3 subagents running" in medium weight, the titles muted after it, then Details and Stop as
+ * ghost buttons. Details lists the subagents under it (the Mac opens a dialog); a tap opens a thread.
+ * Stop interrupts the parent's run, which stops its subagents.
  */
 @Composable
 fun SubagentStripView(
@@ -118,50 +161,64 @@ fun SubagentStripView(
     val c = Candy.colors
     var open by remember { mutableStateOf(startOpen) }
     ComposerTray(Modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.CircleDashed, c.mutedForeground, 15.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(Icons.CircleDashed, c.mutedForeground, 12.dp) }
             val live = strip.rows.filter { !it.finished }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt(strip.summary(), CandyType.sm, c.foreground, maxLines = 1)
-                Txt(live.joinToString(", ") { it.title }, CandyType.sm, c.mutedForeground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Txt(strip.summary(), CandyType.xsMedium, c.foreground, maxLines = 1)
+                Txt(live.joinToString(", ") { it.title }, CandyType.xs, c.mutedForeground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
             }
-            CButton(if (open) "Hide" else "Details", kind = ButtonKind.GHOST, size = ButtonSize.XS) { open = !open }
-            if (onStop != null) CButton("Stop", kind = ButtonKind.GHOST, size = ButtonSize.XS, onClick = onStop)
+            live.singleOrNull()?.let { SubagentElapsedXs(it.startedAt) }
+            BannerAction(if (open) "Hide" else "Details") { open = !open }
+            if (onStop != null) BannerAction("Stop", onStop)
         }
-        if (open) for (r in strip.rows) {
-            val (glyph, tint) = providerIcon(r.driver.ifEmpty { null })
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.md))
-                    .let { m -> r.childThreadId?.let { id -> m.clickable(role = Role.Button, onClickLabel = "Open subagent") { onOpen(id) } } ?: m }
-                    .padding(end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(glyph, tint, 15.dp)
-                Column(Modifier.weight(1f)) {
-                    Txt(r.title, CandyType.sm, c.foreground, maxLines = 1)
-                    val model = r.model?.let { modelName(r.providerInstanceId, it) ?: Subagents.modelSlugName(it) }
-                    Txt(listOfNotNull(model, stripStatus(r.status)).joinToString(" · "), CandyType.xs, statusTint(r.status), maxLines = 1)
+        if (open) Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            for (r in strip.rows) {
+                val raw = stripRaw(r.status)
+                val (word, tone) = if (r.status == SubagentStrip.Status.NEEDS_INPUT) "Needs input" to Subagents.Tone.ACTIVE else Subagents.cardStatus(raw)
+                val needsInput = r.status == SubagentStrip.Status.NEEDS_INPUT
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.md))
+                        .let { m -> r.childThreadId?.let { id -> m.clickable(role = Role.Button, onClickLabel = "Open subagent") { onOpen(id) } } ?: m }
+                        .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val model = r.model?.let { slug -> modelName(r.providerInstanceId, slug)?.removePrefix("Claude ") ?: Subagents.cardModelName(slug) }
+                    SubagentLines(
+                        title = r.title, word = word,
+                        wordColor = if (needsInput) c.statusInput else toneText(tone), dotColor = if (needsInput) c.statusInputDot else toneDot(tone),
+                        status = raw, startedAt = r.startedAt, completedAt = r.completedAt, driver = r.driver,
+                        detail = listOfNotNull(Subagents.providerName(r.driver), model, r.effort?.let(Subagents::effortLabel)).joinToString(" · "),
+                        chevron = r.childThreadId != null,
+                    )
                 }
-                SubagentElapsed(if (r.finished) "completed" else "running", r.startedAt, r.completedAt)
             }
         }
     }
 }
 
-private fun stripStatus(s: SubagentStrip.Status) = when (s) {
-    SubagentStrip.Status.RUNNING -> "Running"
-    SubagentStrip.Status.WAITING -> "Waiting"
-    SubagentStrip.Status.NEEDS_INPUT -> "Needs input"
-    SubagentStrip.Status.DONE -> "Done"
-    SubagentStrip.Status.FAILED -> "Failed"
+/** A ghost `xs` action in the banner's 12dp type (ComposerNoticeBannerView's actions), 32dp tall for the thumb. */
+@Composable
+private fun BannerAction(label: String, onClick: () -> Unit) {
+    Txt(
+        label, CandyType.xsMedium, Candy.colors.foreground, maxLines = 1,
+        modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    )
 }
 
+/** The banner's elapsed time beside a lone subagent, in the banner's 12dp type. Ticks only while it runs. */
 @Composable
-private fun statusTint(s: SubagentStrip.Status): Color = when (s) {
-    SubagentStrip.Status.NEEDS_INPUT -> Candy.colors.statusInput
-    SubagentStrip.Status.FAILED -> Candy.colors.errorForeground
-    else -> Candy.colors.mutedForeground
+private fun SubagentElapsedXs(startedAt: Long) {
+    if (startedAt <= 0) return
+    TickingText(startedAt, Subagents::compactElapsed, CandyType.xs.merge(Tabular), Candy.colors.mutedForeground, modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+private fun stripRaw(s: SubagentStrip.Status) = when (s) {
+    SubagentStrip.Status.RUNNING, SubagentStrip.Status.NEEDS_INPUT -> "running"
+    SubagentStrip.Status.WAITING -> "waiting"
+    SubagentStrip.Status.DONE -> "completed"
+    SubagentStrip.Status.FAILED -> "failed"
 }
 
 /** "Subagent of <parent>" over a child's timeline (ChatView `parentThreadLink`, the Mac's `TimelineParentLinkView`). */

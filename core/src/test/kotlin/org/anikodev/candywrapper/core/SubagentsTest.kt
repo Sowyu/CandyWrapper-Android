@@ -50,6 +50,23 @@ class SubagentsTest {
         assertFalse("title" in Commands.fork("s", "t", " "))
     }
 
+    @Test fun cardReadsProviderModelAndEffort() {
+        val withEffort = record("a", "c1", "running").toString().dropLast(1) +
+            ""","modelSelection":{"instanceId":"claude","model":"claude-opus-5-5","options":[{"id":"effort","value":"medium"}]}}"""
+        val r = SubagentRecord.from(json(withEffort))!!
+        assertEquals("medium", r.effort)
+        assertEquals("Claude · Opus 5.5 · Medium", Subagents.cardDetail(r.driver, r.model, r.effort))
+        // The legacy object form, and Codex's option id.
+        val codex = SubagentRecord.from(json(record("b", "c2", "running").toString().dropLast(1) +
+            ""","modelSelection":{"instanceId":"codex","model":"gpt-6-astra","options":{"reasoningEffort":"xhigh"}}}"""))!!
+        assertEquals("Codex · GPT-6 Astra · Extra high", Subagents.cardDetail("codex", codex.model, codex.effort))
+        assertNull(SubagentRecord.from(record("c", "c3", "running"))!!.effort)
+        assertEquals("Claude · Haiku 5.5", Subagents.cardDetail("claudeAgent", "claude-haiku-5-5", null))
+        assertEquals("Working" to Subagents.Tone.ACTIVE, Subagents.cardStatus("running"))
+        assertEquals("Done" to Subagents.Tone.DONE, Subagents.cardStatus("completed"))
+        assertEquals("Stopped" to Subagents.Tone.QUIET, Subagents.cardStatus("interrupted"))
+    }
+
     @Test fun recordFallsBackToThePromptAndReadsAParkedChildAsWaiting() {
         val untitled = SubagentRecord.from(record("a", "c1", "running", title = null))!!
         assertEquals("Sleep then reply ok", untitled.title)
