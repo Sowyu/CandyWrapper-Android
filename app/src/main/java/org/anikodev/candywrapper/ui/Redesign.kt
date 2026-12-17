@@ -111,7 +111,8 @@ fun capyColors(dark: Boolean, accent: RedesignAccent, glass: Boolean = false): C
         primary = a,
         primaryForeground = accent.foreground(true),
         messageSurface = Color(0xFF1E1E1E),
-        codeBackground = Color(0xFF0C0C0C),
+        // Code blocks, tables and tool output take the card recipe's inset fill, not the palette's #0c0c0c.
+        codeBackground = Color(0xFF141414),
         iconMuted = Color(0xFF868687),
         placeholder = Color(0xFF868687),
         toolbarControl = Color(0xFF0F0F0F),
@@ -145,7 +146,7 @@ fun capyColors(dark: Boolean, accent: RedesignAccent, glass: Boolean = false): C
         primary = a,
         primaryForeground = accent.foreground(false),
         messageSurface = Color(0xFFEDEDEB),
-        codeBackground = Color(0xFFF3F3F1),
+        codeBackground = Color(0xFFECECEB),
         iconMuted = Color(0xFF646462),
         placeholder = Color(0xFF5C5C5A),
         toolbarControl = Color(0xFFFFFFFF),
@@ -183,6 +184,9 @@ fun CandyColors.paneTint() = when {
 
 /** A card on a surface (RedesignTokens.Card): code blocks, tables and tool output, the ground 5% toward the text colour. */
 fun CandyColors.insetCard() = if (dark) Color(0xFF141414) else Color(0xFFECECEB)
+
+/** The edge of a card in the thread: T3's border, or Redesign's rim (RedesignTokens.Card.border). */
+fun CandyColors.cardBorder() = if (redesign) rim() else border
 
 /** The 1dp rim every Redesign surface draws (RedesignTokens.Surface.rim): the text colour at 5% in dark, 12% in light. */
 fun CandyColors.rim() = if (dark) Color(0x0DFFFFFF) else Color(0x1F000000)

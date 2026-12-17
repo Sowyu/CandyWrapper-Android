@@ -152,10 +152,12 @@ fun Txt(
     weight: FontWeight? = null,
     align: TextAlign? = null,
 ) {
+    // Redesign's chrome draws at 400 and 500 (RedesignTokens.Weight): size and colour carry the hierarchy.
+    val w = (weight ?: style.fontWeight)?.let { if (Candy.redesign && it > FontWeight.Medium) FontWeight.Medium else it }
     BasicText(
         text,
         modifier,
-        style = style.merge(TextStyle(color = color, fontWeight = weight ?: style.fontWeight, textAlign = align ?: TextAlign.Unspecified)),
+        style = style.merge(TextStyle(color = color, fontWeight = w, textAlign = align ?: TextAlign.Unspecified)),
         maxLines = maxLines,
         overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
     )
@@ -177,11 +179,12 @@ fun Icon(icon: ImageVector, tint: Color = Candy.colors.iconMuted, size: Dp = 16.
 fun Modifier.rowClick(enabled: Boolean = true, label: String? = null, onClick: () -> Unit) =
     clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
 
-/** T3's `active:scale-[0.97]`, over 150 ms, while [source] is pressed. */
+/** T3's `active:scale-[0.97]`, over 150 ms, while [source] is pressed; Redesign presses to 0.98 (RedesignTokens.Motion.pressScale). */
 @Composable
 fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, Motion.fast(), label = "press")
+    val down = if (Candy.redesign) 0.98f else 0.97f
+    val scale by animateFloatAsState(if (pressed) down else 1f, Motion.fast(), label = "press")
     return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
@@ -244,7 +247,8 @@ fun CButton(
         ButtonKind.PRIMARY -> Triple(c.primary, c.primaryForeground, c.primary)
         ButtonKind.SECONDARY -> Triple(outlineFill, c.foreground, c.input)
         ButtonKind.GHOST -> Triple(Color.Transparent, c.foreground, Color.Transparent)
-        ButtonKind.DESTRUCTIVE -> Triple(c.error, Color.White, c.error)
+        // Redesign's filled destructive button is the red darkened until white reads 4.6:1 (RedesignTokens.Destructive).
+        ButtonKind.DESTRUCTIVE -> if (c.redesign) RedesignAccent.lightAccent(c.error).let { Triple(it, Color.White, it) } else Triple(c.error, Color.White, c.error)
         ButtonKind.DESTRUCTIVE_OUTLINE -> Triple(outlineFill, c.errorForeground, c.input)
         ButtonKind.WARNING_OUTLINE -> Triple(c.warningSurface, c.warningForeground, c.warning.copy(alpha = 0.32f))
     }
@@ -454,8 +458,10 @@ fun Alert(text: String, tone: NoticeTone, modifier: Modifier = Modifier, title: 
         NoticeTone.ERROR -> AlertLook(c.error.copy(alpha = 0.32f), c.errorSurface, c.errorForeground, Icons.CircleAlert, c.error)
         NoticeTone.SUCCESS -> AlertLook(c.success.copy(alpha = 0.32f), c.success.copy(alpha = 0.04f), c.foreground, Icons.CircleCheck, c.success)
     }
+    // Redesign's banners are the resting surface with the rim; the tone stays in the icon and the text.
+    val surface = if (c.redesign) c.paneTint() else fill
     Row(
-        modifier.fillMaxWidth().clip(shape).background(fill).border(1.dp, border, shape).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        modifier.fillMaxWidth().clip(shape).background(surface).border(1.dp, if (c.redesign) c.rim() else border, shape).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, iconTint, 16.dp)
@@ -472,16 +478,15 @@ fun Alert(text: String, tone: NoticeTone, modifier: Modifier = Modifier, title: 
 private data class AlertLook(val border: Color, val fill: Color, val fg: Color, val icon: ImageVector, val iconTint: Color)
 
 /**
- * A group of rows on T3's card (`rounded-xl border bg-card`). Over Redesign's art it is Capy's
- * settings card, #222223 at 86% with a faint rim.
+ * A group of rows on T3's card (`rounded-xl border bg-card`). Under Redesign it is the Mac's settings
+ * card: the resting surface with the rim, at 86% over the photo.
  */
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = Candy.colors
-    val onArt = LocalArtHost.current != null
     val shape = RoundedCornerShape(Radius.xl)
     Column(
-        modifier.fillMaxWidth().clip(shape).background(if (onArt) c.settingsCard() else c.card).border(1.dp, if (onArt) c.rim() else c.border, shape),
+        modifier.fillMaxWidth().clip(shape).background(if (c.redesign) c.settingsCard() else c.card).border(1.dp, if (c.redesign) c.rim() else c.border, shape),
         content = content,
     )
 }
@@ -528,12 +533,14 @@ fun Switch(on: Boolean, modifier: Modifier = Modifier) {
     val c = Candy.colors
     val x by animateFloatAsState(if (on) 1f else 0f, Motion.fast(), label = "switch")
     Box(
-        modifier.size(38.dp, 22.dp).clip(CircleShape).background(if (on) c.primary else c.input).padding(2.dp),
+        // Redesign's off track keeps 3:1 against the card (RedesignTokens.Control.offTrack).
+        modifier.size(38.dp, 22.dp).clip(CircleShape)
+            .background(if (on) c.primary else if (c.redesign) (if (c.dark) Color(0xFF6B6B6D) else Color(0xFF8A8A87)) else c.input).padding(2.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             Modifier.graphicsLayer { translationX = x * 16.dp.toPx() }.size(18.dp).clip(CircleShape)
-                .background(if (!on && c.dark) c.mutedForeground else c.background),
+                .background(if (c.redesign) Color.White else if (!on && c.dark) c.mutedForeground else c.background),
         )
     }
 }
@@ -576,8 +583,8 @@ fun BoxScope.Sheet(
     ) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 640.dp)
-                .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.2f))
-                .clip(shape).background(c.popover).border(1.dp, c.border, shape)
+                .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = if (c.redesign && c.dark) 0.45f else 0.2f))
+                .clip(shape).background(c.popover).border(1.dp, if (c.redesign) c.rim() else c.border, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .windowInsetsPadding(BottomInsets),
         ) {
@@ -591,9 +598,10 @@ fun BoxScope.Sheet(
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
             if (footer != null) {
-                Divider()
+                // Redesign's modals keep one surface: no rule or tinted band over the buttons.
+                if (!c.redesign) Divider()
                 Row(
-                    Modifier.fillMaxWidth().background(c.muted.copy(alpha = c.muted.alpha * 0.72f)).padding(horizontal = 24.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().let { if (c.redesign) it else it.background(c.muted.copy(alpha = c.muted.alpha * 0.72f)) }.padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                     content = footer,
@@ -633,14 +641,15 @@ fun Menu(
         val origin = TransformOrigin(if (alignEnd) 1f else 0f, if (provider.flipped xor (side == MenuSide.ABOVE)) 1f else 0f)
         AnimatedVisibility(
             state,
-            enter = fadeIn(Motion.fast()) + scaleIn(Motion.fast(), initialScale = 0.95f, transformOrigin = origin),
-            exit = fadeOut(Motion.fast()) + scaleOut(Motion.fast(), targetScale = 0.95f, transformOrigin = origin),
+            // Redesign opens from 0.98 (RedesignTokens.Motion.scale), T3 from 0.95.
+            enter = fadeIn(Motion.fast()) + scaleIn(Motion.fast(), initialScale = if (c.redesign) 0.98f else 0.95f, transformOrigin = origin),
+            exit = fadeOut(Motion.fast()) + scaleOut(Motion.fast(), targetScale = if (c.redesign) 0.98f else 0.95f, transformOrigin = origin),
         ) {
             Column(
                 Modifier.padding(4.dp).widthIn(min = minWidth, max = maxWidth)
                     .shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = if (c.dark) 0.4f else 0.12f), spotColor = Color.Black.copy(alpha = if (c.dark) 0.6f else 0.3f))
-                    // Redesign's menus are glass: the popover at 90% over the blurred art (PopupSurface's frosted pane).
-                    .let { if (c.redesign) it.frost(shape, c.popover.copy(alpha = 0.9f)).clip(shape) else it.clip(shape).background(c.popover) }
+                    // Redesign's menus are the solid popover; over the photo they are glass, the popover at 90% over the blurred art.
+                    .let { if (c.glass) it.frost(shape, c.popover.copy(alpha = 0.9f)).clip(shape) else it.clip(shape).background(c.popover) }
                     .border(1.dp, if (c.redesign) c.rim() else c.border, shape)
                     .heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(4.dp),
                 content = content,
@@ -748,7 +757,8 @@ fun EmptyState(title: String, body: String? = null, modifier: Modifier = Modifie
     ) {
         if (icon != null) {
             Box(
-                Modifier.padding(bottom = 8.dp).size(36.dp).clip(RoundedCornerShape(Radius.md)).background(c.card).border(1.dp, c.border, RoundedCornerShape(Radius.md)),
+                Modifier.padding(bottom = 8.dp).size(36.dp).clip(RoundedCornerShape(Radius.md))
+                    .background(if (c.redesign) c.paneTint() else c.card).border(1.dp, if (c.redesign) c.rim() else c.border, RoundedCornerShape(Radius.md)),
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, c.foreground, 18.dp) }
         }

@@ -253,7 +253,7 @@ fun ProviderSubagentBar(driver: String?, model: String, effort: String?, status:
     val c = Candy.colors
     // A closed card where the composer would be: nothing sits under it.
     val shape = RoundedCornerShape(Radius.xl + 2.dp)
-    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).clip(shape).background(c.card).border(1.dp, c.border, shape).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).clip(shape).background(if (c.redesign) c.paneTint() else c.card).border(1.dp, c.cardBorder(), shape).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth >= 640.dp
             val narrow = maxWidth < 320.dp

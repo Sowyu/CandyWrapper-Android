@@ -70,6 +70,39 @@ class RedesignShotTest {
     @Test fun newThreadLight() = newThread(false)
     @Test fun newThreadDark() = newThread(true)
 
+    /** An approval and a question: the tinted card over the composer, Approve in the accent. */
+    private fun approval(dark: Boolean) = redesignShot("approval-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture {
+                ApprovalPanel(ThreadFixtures.approval, busy = false) {}
+                ThreadShotTest.ThreadComposer(locked = APPROVAL_LOCK, tray = true)
+            }
+        }
+    }
+    @Test fun approvalLight() = approval(false)
+    @Test fun approvalDark() = approval(true)
+
+    private fun question(dark: Boolean) = redesignShot("question-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture {
+                QuestionPanel(ThreadFixtures.question, busy = false, onAnswer = {}, onDismiss = {})
+                ThreadShotTest.ThreadComposer(locked = "Answer the question above to continue", tray = true)
+            }
+        }
+    }
+    @Test fun questionLight() = question(false)
+    @Test fun questionDark() = question(true)
+
+    /** A sheet over the thread: Redesign's 8dp corner, rim and one surface. */
+    private fun rename(dark: Boolean) = redesignShot("dialog-rename-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture()
+            Box(Modifier.fillMaxSize()) { RenameSheet("Copy T3's sidebar into the phone app", {}) {} }
+        }
+    }
+    @Test fun renameLight() = rename(false)
+    @Test fun renameDark() = rename(true)
+
     @Test fun runningLight() = running(false)
     @Test fun runningDark() = running(true)
 
