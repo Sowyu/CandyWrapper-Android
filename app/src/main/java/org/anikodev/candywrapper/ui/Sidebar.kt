@@ -98,7 +98,6 @@ fun SidebarPanel(
     initialQuery: String = "",
     initialMenu: String? = null,
     orchestrator: OrchestratorRowInfo? = null,
-    picturePrompt: Boolean = false,
 ) {
     val c = Candy.colors
     var query by rememberSaveable { mutableStateOf(initialQuery) }
@@ -131,7 +130,6 @@ fun SidebarPanel(
             if (c.redesign) RedesignHeader(query, { query = it }, data, actions) else ThreadHeader(query, { query = it }, data, actions)
         }
         ConnectionAlerts(current, environments, actions)
-        if (picturePrompt) PicturePrompt(actions)
         if (c.redesign && orchestrator != null) OrchestratorRow(orchestrator, actions)
         Box(Modifier.weight(1f)) {
             when {
@@ -815,14 +813,20 @@ private fun CapyRow(info: RowInfo, now: Long, inSection: Boolean, menuOpen: Bool
                             DotGrid(color, Modifier.size(16.dp), running = top == TopStatus.WORKING, small = top == TopStatus.WAITING)
                         }
                         else -> {
-                            val color = when (top) {
-                                TopStatus.APPROVAL -> c.warningForeground
-                                TopStatus.INPUT -> c.statusInput
-                                TopStatus.FAILED -> c.error
-                                TopStatus.LIMITED, TopStatus.WOKE -> c.warning
-                                else -> c.success
+                            // The Mac's Redesign row (SidebarRowViews.swift statusIcon): an outline glyph before the
+                            // label, and Done muted, since a finished thread is no event.
+                            val (glyph, color) = when (top) {
+                                TopStatus.APPROVAL -> Icons.ShieldQuestion to c.warningForeground
+                                TopStatus.INPUT -> Icons.MessageCircleQuestion to c.statusInput
+                                TopStatus.FAILED -> Icons.CircleAlert to c.error
+                                TopStatus.LIMITED -> Icons.CircleAlert to c.warning
+                                TopStatus.WOKE -> Icons.AlarmClock to c.info
+                                else -> Icons.CircleCheck to c.sidebarMutedForeground
                             }
-                            Txt(topLabel(top), CandyType.xsMedium, color, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(glyph, color, 14.dp)
+                                Txt(topLabel(top), CandyType.xsMedium, color, maxLines = 1)
+                            }
                         }
                     }
                 }

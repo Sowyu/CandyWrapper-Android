@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Redesign (Experimental) in dark and light: the thread, the sidebar, the composer, Settings and the model picker. */
+/** Redesign, the default look, in dark and light: the thread, the sidebar, the composer and Settings, on Gradient and over the photo. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
 class RedesignShotTest {
@@ -27,7 +27,7 @@ class RedesignShotTest {
     private val photo = redesignPhoto(dir)
     private val store = DitherArtStore(dir, dir, renderOnPeek = true)
 
-    private fun redesignShot(name: String, dark: Boolean, style: RedesignStyle = RedesignStyle(on = true, picture = photo), content: @Composable () -> Unit) {
+    private fun redesignShot(name: String, dark: Boolean, style: RedesignStyle = RedesignStyle(), content: @Composable () -> Unit) {
         wallClock = { Fixtures.NOW }
         captureRoboImage(
             "src/test/snapshots/redesign/$name.${if (dark) "dark" else "light"}.png",
@@ -63,44 +63,86 @@ class RedesignShotTest {
     /** The new-thread composer over the hero art: attach, ⋯ and send, the model pill under it. */
     private fun newThread(dark: Boolean) = redesignShot("composer-new-thread-phone", dark) {
         AppShell(DrawerState(open = false), sidebar = {}) {
+            ArtEmphasisEffect(ArtEmphasis.HERO)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { ThreadShotTest.NewThreadComposer() }
         }
     }
     @Test fun newThreadLight() = newThread(false)
     @Test fun newThreadDark() = newThread(true)
 
+    /** An approval and a question: the tinted card over the composer, Approve in the accent. */
+    private fun approval(dark: Boolean) = redesignShot("approval-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture {
+                ApprovalPanel(ThreadFixtures.approval, busy = false) {}
+                ThreadShotTest.ThreadComposer(locked = APPROVAL_LOCK, tray = true)
+            }
+        }
+    }
+    @Test fun approvalLight() = approval(false)
+    @Test fun approvalDark() = approval(true)
+
+    private fun question(dark: Boolean) = redesignShot("question-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture {
+                QuestionPanel(ThreadFixtures.question, busy = false, onAnswer = {}, onDismiss = {})
+                ThreadShotTest.ThreadComposer(locked = "Answer the question above to continue", tray = true)
+            }
+        }
+    }
+    @Test fun questionLight() = question(false)
+    @Test fun questionDark() = question(true)
+
+    /** A sheet over the thread: Redesign's 8dp corner, rim and one surface. */
+    private fun rename(dark: Boolean) = redesignShot("dialog-rename-phone", dark) {
+        AppShell(DrawerState(open = false), sidebar = {}) {
+            ThreadShotTest.ThreadScreenFixture()
+            Box(Modifier.fillMaxSize()) { RenameSheet("Copy T3's sidebar into the phone app", {}) {} }
+        }
+    }
+    @Test fun renameLight() = rename(false)
+    @Test fun renameDark() = rename(true)
+
     @Test fun runningLight() = running(false)
     @Test fun runningDark() = running(true)
 
-    private fun sidebar(dark: Boolean, name: String = "sidebar-phone", style: RedesignStyle = RedesignStyle(on = true, picture = photo)) = redesignShot(name, dark, style) {
+    private val photoStyle get() = RedesignStyle(background = RedesignStyle.PHOTO, picture = photo)
+
+    private fun sidebar(dark: Boolean, name: String = "sidebar-phone", style: RedesignStyle = RedesignStyle(), right: Boolean = false) = redesignShot(name, dark, style) {
         AppShell(
             DrawerState(open = true),
-            sidebar = { SidebarPanel(Fixtures.environments[0], Fixtures.environments, Fixtures.data, "e1:t1", Fixtures.NOW, SidebarActions(), picturePrompt = style.needsPicture) },
+            right = right,
+            sidebar = { SidebarPanel(Fixtures.environments[0], Fixtures.environments, Fixtures.data, "e1:t1", Fixtures.NOW, SidebarActions()) },
         ) { ThreadShotTest.ThreadScreenFixture() }
     }
     @Test fun sidebarLight() = sidebar(false)
     @Test fun sidebarDark() = sidebar(true)
-    // An update from the painted pictures: no art, and the banner asking for a photo.
-    @Test fun sidebarNoPictureLight() = sidebar(false, "sidebar-no-picture-phone", RedesignStyle(on = true))
-    @Test fun sidebarNoPictureDark() = sidebar(true, "sidebar-no-picture-phone", RedesignStyle(on = true))
+    @Test fun sidebarPhotoLight() = sidebar(false, "sidebar-photo-phone", photoStyle)
+    @Test fun sidebarPhotoDark() = sidebar(true, "sidebar-photo-phone", photoStyle)
+    // Settings > Appearance > Sidebar on the right.
+    @Test fun sidebarRightLight() = sidebar(false, "sidebar-right-phone", right = true)
+    @Test fun sidebarRightDark() = sidebar(true, "sidebar-right-phone", right = true)
 
-    private fun tablet(dark: Boolean) = redesignShot("thread-tablet", dark) {
+    private fun tablet(dark: Boolean, name: String = "thread-tablet", right: Boolean = false) = redesignShot(name, dark) {
         AppShell(
             DrawerState(open = false),
+            right = right,
             sidebar = { SidebarPanel(Fixtures.environments[0], Fixtures.environments, Fixtures.data, "e1:t1", Fixtures.NOW, SidebarActions()) },
         ) { ThreadShotTest.ThreadScreenFixture() }
     }
     @Config(qualifiers = TABLET) @Test fun tabletLight() = tablet(false)
     @Config(qualifiers = TABLET) @Test fun tabletDark() = tablet(true)
+    @Config(qualifiers = TABLET) @Test fun tabletRightLight() = tablet(false, "thread-right-tablet", right = true)
+    @Config(qualifiers = TABLET) @Test fun tabletRightDark() = tablet(true, "thread-right-tablet", right = true)
 
-    private fun settings(dark: Boolean, name: String = "settings-phone", style: RedesignStyle = RedesignStyle(on = true, picture = photo)) = redesignShot(name, dark, style) {
+    private fun settings(dark: Boolean, name: String = "settings-phone", style: RedesignStyle = RedesignStyle()) = redesignShot(name, dark, style) {
         AppShell(DrawerState(open = false), sidebar = {}) {
             ArtEmphasisEffect(ArtEmphasis.SETTINGS)
             Column(Modifier.fillMaxSize()) {
                 TopBar("Settings", onBack = {})
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     GroupLabel("Appearance")
-                    AppearanceSettings(ThemeChoice.SYSTEM, style, {}, {}, {}, {}, {})
+                    AppearanceSettings(ThemeChoice.SYSTEM, style, {}, {}, {}, {}, {}, {})
                     GroupLabel("Sidebar")
                     SidebarSettings(true) {}
                 }
@@ -111,6 +153,6 @@ class RedesignShotTest {
     @Test fun settingsDark() = settings(true)
     @Config(qualifiers = TABLET) @Test fun settingsTabletLight() = settings(false, "settings-tablet")
     @Config(qualifiers = TABLET) @Test fun settingsTabletDark() = settings(true, "settings-tablet")
-    @Test fun settingsNoPictureLight() = settings(false, "settings-no-picture-phone", RedesignStyle(on = true))
-    @Test fun settingsNoPictureDark() = settings(true, "settings-no-picture-phone", RedesignStyle(on = true))
+    @Test fun settingsPhotoLight() = settings(false, "settings-photo-phone", photoStyle)
+    @Test fun settingsPhotoDark() = settings(true, "settings-photo-phone", photoStyle)
 }

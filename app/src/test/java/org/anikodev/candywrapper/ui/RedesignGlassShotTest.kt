@@ -36,7 +36,7 @@ class RedesignGlassShotTest {
     private fun glass(dark: Boolean) {
         wallClock = { Fixtures.NOW }
         compose.setContent {
-            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = true, picture = photo)) {
+            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(background = RedesignStyle.PHOTO, picture = photo)) {
                 CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, LocalArtStore provides store, LocalImages provides ImageShotTest.FakeImages) {
                     AppShell(DrawerState(open = false), sidebar = {}) {
                         ThreadShotTest.ThreadScreenFixture(ThreadFixtures.state.copy(running = true, queued = ThreadFixtures.queued)) {

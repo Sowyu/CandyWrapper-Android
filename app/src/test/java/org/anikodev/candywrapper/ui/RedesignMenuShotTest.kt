@@ -30,7 +30,7 @@ class RedesignMenuShotTest {
     private fun picker(dark: Boolean, name: String = "model-picker-phone", text: String = "", menu: Picker? = Picker.MODEL) {
         wallClock = { Fixtures.NOW }
         compose.setContent {
-            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = true, picture = photo)) {
+            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle()) {
                 CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, LocalArtStore provides store) {
                     AppShell(DrawerState(open = false), sidebar = {}) {
                         ThreadShotTest.ThreadScreenFixture {

@@ -576,7 +576,7 @@ fun ThreadView(
         TopBar(
             title, subtitle = subtitle,
             subtitleColor = if (subtitleError) c.errorForeground else c.mutedForeground,
-            leading = if (!shell.wide) ({ IconButton(Icons.PanelLeft, "Open the sidebar", tint = c.foreground, onClick = shell.openSidebar) }) else null,
+            leading = if (!shell.wide) ({ SidebarButton() }) else null,
             titleLead = project?.let { p -> { ProjectIcon(p, p.title) } },
             onTitleClick = { actions = true },
         ) {

@@ -8,79 +8,80 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Redesign takes the owner's photo: the toggle waits for the picker, and the painted pictures are gone. */
+/** Redesign's Photo background takes the owner's photo: picking Photo waits for the picker, and the painted pictures are gone. */
 class RedesignPictureTest {
-    private class Harness(var on: Boolean = false, var picture: String? = null) {
+    private class Harness(var background: String = RedesignStyle.GRADIENT, var picture: String? = null) {
         var opened = 0
-        val flow = RedesignPhotoFlow({ picture != null }, { on = it }, { picture = it }).also { it.open = { opened++ } }
+        val flow = RedesignPhotoFlow({ picture != null }, { background = it }, { picture = it }).also { it.open = { opened++ } }
     }
 
     @Test
-    fun turningRedesignOnWithoutAPhotoOpensThePickerAndACancelKeepsItOff() {
+    fun pickingPhotoWithoutOneOpensThePickerAndACancelKeepsGradient() {
         val h = Harness()
-        h.flow.toggle(true)
+        h.flow.choose(RedesignStyle.PHOTO)
         assertEquals(1, h.opened)
-        assertFalse(h.on)
+        assertEquals(RedesignStyle.GRADIENT, h.background)
         h.flow.picked(null)
-        assertFalse(h.on)
+        assertEquals(RedesignStyle.GRADIENT, h.background)
         assertNull(h.picture)
     }
 
     @Test
-    fun aPickTurnsRedesignOnWithThatPhoto() {
+    fun aPickSwitchesToThatPhoto() {
         val h = Harness()
-        h.flow.toggle(true)
+        h.flow.choose(RedesignStyle.PHOTO)
         h.flow.picked("photo:a.img")
-        assertTrue(h.on)
+        assertEquals(RedesignStyle.PHOTO, h.background)
         assertEquals("photo:a.img", h.picture)
     }
 
     @Test
-    fun aCancelledPickDoesNotTurnOnALaterChange() {
+    fun aCancelledPickDoesNotSwitchALaterChange() {
         val h = Harness()
-        h.flow.toggle(true)
+        h.flow.choose(RedesignStyle.PHOTO)
         h.flow.picked(null)
         h.flow.change()
         h.flow.picked("photo:b.img")
         assertEquals("photo:b.img", h.picture)
-        assertFalse(h.on)
+        assertEquals(RedesignStyle.GRADIENT, h.background)
     }
 
     @Test
-    fun withAPhotoTheToggleSwitchesStraightAway() {
+    fun withAPhotoTheChoiceSwitchesStraightAway() {
         val h = Harness(picture = "photo:a.img")
-        h.flow.toggle(true)
-        assertTrue(h.on)
-        h.flow.toggle(false)
-        assertFalse(h.on)
+        h.flow.choose(RedesignStyle.PHOTO)
+        assertEquals(RedesignStyle.PHOTO, h.background)
+        h.flow.choose(RedesignStyle.GRADIENT)
+        assertEquals(RedesignStyle.GRADIENT, h.background)
         assertEquals(0, h.opened)
     }
 
     @Test
-    fun changingThePictureWhileOnKeepsItOn() {
-        val h = Harness(on = true, picture = "photo:a.img")
-        h.flow.change()
-        h.flow.picked(null)
-        assertEquals("photo:a.img", h.picture)
-        h.flow.change()
-        h.flow.picked("photo:b.img")
-        assertTrue(h.on)
-        assertEquals("photo:b.img", h.picture)
+    fun redesignIsTheDefaultOnGradient() {
+        val fresh = RedesignStyle.stored(on = true, accent = null, picture = null, dim = null)
+        assertTrue(fresh.on)
+        assertEquals(RedesignStyle.GRADIENT, fresh.background)
+        assertFalse(fresh.photo)
+        assertFalse(RedesignStyle.stored(on = false, accent = null, picture = "photo:a.img", dim = null).photo)
     }
 
     @Test
-    fun aStoredPaintedPictureKeepsRedesignOnWithNoArtAndAsksForAPhoto() {
+    fun anInstallThatRanRedesignWithAPhotoKeepsIt() {
+        val style = RedesignStyle.stored(true, "violet", "photo:a.img", "50")
+        assertTrue(style.photo)
+        assertEquals("violet", style.accent)
+        assertEquals(50, style.dim)
+        assertFalse(RedesignStyle.stored(true, null, "photo:a.img", null, RedesignStyle.GRADIENT).photo)
+    }
+
+    @Test
+    fun aStoredPaintedPictureReadsAsNoPicture() {
         for (id in OLD_IDS) {
             val style = RedesignStyle.stored(on = true, accent = "violet", picture = id, dim = "50")
             assertTrue(style.on)
             assertNull(style.picture)
-            assertTrue(style.needsPicture)
-            assertEquals("violet", style.accent)
-            assertEquals(50, style.dim)
+            assertFalse(style.photo)
         }
-        assertFalse(RedesignStyle.stored(on = false, accent = null, picture = "dusk", dim = null).needsPicture)
-        assertEquals("photo:a.img", RedesignStyle.stored(true, null, "photo:a.img", null).picture)
-        assertFalse(RedesignStyle.stored(true, null, "photo:a.img", null).needsPicture)
     }
 
     @Test

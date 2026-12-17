@@ -108,6 +108,8 @@ data class CandyColors(
     val synFunction: Color,
     /** Settings > Appearance > Redesign: Capy's palette, the art behind the main panel and Tabler icons. */
     val redesign: Boolean = false,
+    /** Redesign over the photo background: panes frost what is behind them instead of drawing solid. */
+    val glass: Boolean = false,
 )
 
 private val Light = CandyColors(
@@ -280,18 +282,20 @@ object CandyType {
 
 /**
  * Corner radii: `--radius-sm` 6, `--control-radius`/`--radius-md` 8, `--radius` 10, `--radius-xl` 14,
- * `--radius-2xl` 18. Under Redesign they follow CandyWrapper's `DitherChrome.radius`: controls 8,
- * cards, popovers and bubbles 12, the composer and panels 16.
+ * `--radius-2xl` 18. Under Redesign they follow CandyWrapper's `RedesignTokens.Radius`: one 8dp corner
+ * for every surface (cards, bubbles, menus, sheets, the composer) and 6dp for what sits inside one
+ * (buttons, rows, chips), concentric at a 2dp inset.
  */
 object Radius {
     val xs = 2.dp
-    val sm: Dp @Composable get() = if (Candy.redesign) 8.dp else 6.dp
-    val md = 8.dp
-    val lg: Dp @Composable get() = if (Candy.redesign) 12.dp else 10.dp
-    val xl: Dp @Composable get() = if (Candy.redesign) 12.dp else 14.dp
-    val xxl: Dp @Composable get() = if (Candy.redesign) 12.dp else 18.dp
-    /** The composer card, `rounded-[20px]`; Redesign's panel corner. */
-    val composer: Dp @Composable get() = if (Candy.redesign) 16.dp else 20.dp
+    val sm = 6.dp
+    /** T3's control corner; Redesign's control corner is 6. */
+    val md: Dp @Composable get() = if (Candy.redesign) 6.dp else 8.dp
+    val lg: Dp @Composable get() = if (Candy.redesign) 8.dp else 10.dp
+    val xl: Dp @Composable get() = if (Candy.redesign) 8.dp else 14.dp
+    val xxl: Dp @Composable get() = if (Candy.redesign) 8.dp else 18.dp
+    /** The composer card, `rounded-[20px]`; Redesign's surface corner. */
+    val composer: Dp @Composable get() = if (Candy.redesign) 8.dp else 20.dp
 }
 
 /** T3's motion: Tailwind's 150 ms default and `cubic-bezier(.4,0,.2,1)`; sheets and the drawer take 200 ms. */
@@ -309,7 +313,7 @@ private val LocalCandyColors = staticCompositionLocalOf { Light }
 object Candy {
     val colors: CandyColors
         @Composable get() = LocalCandyColors.current
-    /** True under Settings > Appearance > Redesign. */
+    /** True under Redesign, the default look; false under Settings > Appearance > T3 classic. */
     val redesign: Boolean
         @Composable get() = LocalCandyColors.current.redesign
     /** Redesign's options; read by the art and the Appearance settings. */
@@ -322,8 +326,8 @@ private val LocalRedesign = staticCompositionLocalOf { RedesignStyle() }
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
 /** The palette a theme choice resolves to; screenshot tests pass it directly. */
-fun candyColors(dark: Boolean, style: RedesignStyle = RedesignStyle()) =
-    if (style.on) capyColors(dark, RedesignAccent.named(style.accent)) else if (dark) Dark else Light
+fun candyColors(dark: Boolean, style: RedesignStyle = RedesignStyle(on = false)) =
+    if (style.on) capyColors(dark, RedesignAccent.named(style.accent), glass = style.photo) else if (dark) Dark else Light
 
 @Composable
 fun CandyTheme(choice: ThemeChoice = ThemeChoice.SYSTEM, style: RedesignStyle = RedesignStyle(), content: @Composable () -> Unit) {
@@ -332,7 +336,7 @@ fun CandyTheme(choice: ThemeChoice = ThemeChoice.SYSTEM, style: RedesignStyle = 
         ThemeChoice.LIGHT -> false
         ThemeChoice.DARK -> true
     }
-    val c = remember(dark, style.on, style.accent) { candyColors(dark, style) }
+    val c = remember(dark, style.on, style.accent, style.photo) { candyColors(dark, style) }
     val indication = remember(c.pressed) { PressIndication(c.pressed) }
     val selection = remember(c.primary) { TextSelectionColors(c.primary, c.primary.copy(alpha = 0.3f)) }
     CompositionLocalProvider(

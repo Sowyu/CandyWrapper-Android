@@ -204,7 +204,7 @@ private fun PlanCard(item: TimelineRow, followUp: PlanFollowUp?) {
     var notes by remember(followUp?.rowId) { mutableStateOf("") }
     val shape = RoundedCornerShape(Radius.xl)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.border, shape).padding(16.dp),
+        Modifier.fillMaxWidth().clip(shape).background(if (c.redesign) c.paneTint() else c.card).border(1.dp, c.cardBorder(), shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,7 +413,7 @@ fun CodeBox(text: String, maxLines: Int = 40) {
     }
     val shape = RoundedCornerShape(Radius.lg)
     Box(
-        Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.border, shape)
+        Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.cardBorder(), shape)
             .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         SelectionContainer { Txt(shown, CandyType.monoSmall, c.foreground) }
@@ -425,7 +425,7 @@ fun CodeBox(text: String, maxLines: Int = 40) {
 fun InlineDiff(lines: List<DiffLine>, maxLines: Int = 120) {
     val c = Candy.colors
     val shape = RoundedCornerShape(Radius.lg)
-    Column(Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.border, shape).padding(vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.cardBorder(), shape).padding(vertical = 4.dp)) {
         for (line in lines.take(maxLines)) DiffLineView(line, wrap = true)
         if (lines.size > maxLines) Txt("${lines.size - maxLines} more lines in the run's diff", CandyType.xs, c.mutedForeground, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
     }

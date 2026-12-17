@@ -139,10 +139,12 @@ private fun Checkbox(checked: Boolean, modifier: Modifier = Modifier) {
     val c = Candy.colors
     val shape = RoundedCornerShape(4.dp)
     Box(
-        modifier.size(16.dp).clip(shape).background(if (checked) c.mutedForeground.copy(alpha = 0.55f) else c.card).border(1.dp, if (checked) Color.Transparent else c.input, shape),
+        // Redesign fills a done box with the accent, as the Mac's chat does.
+        modifier.size(16.dp).clip(shape).background(if (checked) (if (c.redesign) c.primary else c.mutedForeground.copy(alpha = 0.55f)) else c.card)
+            .border(1.dp, if (checked) Color.Transparent else c.input, shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (checked) Icon(Icons.Check, c.background, 12.dp)
+        if (checked) Icon(Icons.Check, if (c.redesign) c.primaryForeground else c.background, 12.dp)
     }
 }
 
@@ -171,7 +173,8 @@ private fun AlertQuote(a: AlertKind, style: TextStyle) {
         NoticeTone.SUCCESS -> c.successForeground
         NoticeTone.WARNING -> c.warningForeground
         NoticeTone.ERROR -> c.errorForeground
-        else -> c.infoForeground
+        // Redesign has one accent: notes take it where T3 draws its blue.
+        else -> if (c.redesign) c.primary else c.infoForeground
     }
     Row(Modifier.height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(color))
@@ -275,7 +278,7 @@ private fun CodeBlock(b: MdBlock.Code) {
     val text = remember(b, c) { highlight(b.code, b.tokens, c) }
     var wrap by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radius.xl - 2.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.border, shape)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.codeBackground).border(1.dp, c.cardBorder(), shape)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             LanguageBadge(b.language)
             Box(Modifier.weight(1f))

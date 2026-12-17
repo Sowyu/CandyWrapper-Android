@@ -190,7 +190,7 @@ class BackdropSource internal constructor(val layer: GraphicsLayer) {
 @Composable
 fun Modifier.backdropSource(): Modifier {
     val host = LocalArtHost.current
-    if (host == null || Build.VERSION.SDK_INT < 31) return this
+    if (host == null || Build.VERSION.SDK_INT < 31 || !Candy.colors.glass) return this
     val layer = rememberGraphicsLayer()
     val source = remember(host, layer) { BackdropSource(layer) }
     DisposableEffect(host, source) {
@@ -297,8 +297,8 @@ fun RedesignPanel(content: @Composable BoxScope.() -> Unit) {
     var panelSize by remember { mutableStateOf(IntSize.Zero) }
     // A keyboard or a shorter page never re-renders: the canvas keeps the tallest height seen at this width.
     var tallest by remember { mutableStateOf(0 to 0) }
-    val picture = style.picture
-    // No photo yet: Capy's plain background.
+    val picture = style.picture?.takeIf { style.photo }
+    // Gradient: plain ground, with the cells on the new-thread page.
     val key = if (picture != null && panelSize.width > 0 && panelSize.height > 0) {
         val w = ceil(panelSize.width / host.dotPx.toFloat()).toInt()
         val h = ceil(maxOf(panelSize.height, if (tallest.first == panelSize.width) tallest.second else 0) / host.dotPx.toFloat()).toInt()
@@ -327,8 +327,10 @@ fun RedesignPanel(content: @Composable BoxScope.() -> Unit) {
     host.reveal = reveal.asState()
     host.background = c.background
     host.band = c.sidebar
-    host.blend = with(density) { (WindowInsets.statusBars.getTop(this) + 52.dp.roundToPx()).toFloat() }
+    host.blend = with(density) { (WindowInsets.statusBars.getTop(this) + 20.dp.roundToPx()).toFloat() }
     host.view = LocalView.current
+    val gradient = if (picture == null) rememberGradient(panelSize, c) else null
+    val cells by animateFloatAsState(if (host.emphasis == ArtEmphasis.HERO) 1f else 0f, tween(Motion.SHEET, easing = Motion.Ease), label = "cells")
     Box(
         Modifier.fillMaxSize().background(c.background)
             .onSizeChanged { s ->
@@ -344,6 +346,9 @@ fun RedesignPanel(content: @Composable BoxScope.() -> Unit) {
     ) {
         Box(
             Modifier.fillMaxSize().graphicsLayer().drawBehind {
+                if (gradient != null && cells > 0f) {
+                    drawImage(gradient.first, dstSize = IntSize(gradient.first.width * gradient.second, gradient.first.height * gradient.second), alpha = cells, filterQuality = FilterQuality.None)
+                }
                 host.drawPanel(this, opaque = false)
                 // A reveal, a scrim change or new art repaints the panes over it too.
                 host.changed()
@@ -354,7 +359,26 @@ fun RedesignPanel(content: @Composable BoxScope.() -> Unit) {
 }
 
 /**
- * Redesign's frosted pane over the panel. From Android 12 it is glass: what is behind it, the art and
+ * Gradient's cells for a panel of [size]: one pixel per 3dp cell across the top half, with the cell size
+ * in device pixels. A phone panel is about 20,000 cells, a fraction of a millisecond, so it renders in
+ * place once per size, accent and appearance. Null before the panel has a size.
+ */
+@Composable
+private fun rememberGradient(size: IntSize, c: CandyColors): Pair<ImageBitmap, Int>? {
+    val unit = max(1, (DitherArt.GRADIENT_UNIT_DP * LocalDensity.current.density).roundToInt())
+    val w = ceil(size.width / unit.toFloat()).toInt()
+    val h = (size.height * DitherArt.GRADIENT_REACH / unit).roundToInt()
+    val color = DitherArt.gradientColor(c.primary.toArgbInt(), c.background.toArgbInt(), c.dark)
+    return remember(w, h, color, unit) {
+        if (w <= 0 || h <= 0) return@remember null
+        val start = Timeline.nowMs()
+        Bitmap.createBitmap(DitherArt.gradient(w, h, color), w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+            .also { Timeline.span("redesign.gradient", start, "${w}x$h") } to unit
+    }
+}
+
+/**
+ * Redesign's pane over the panel: solid under Gradient, frosted over the photo. From Android 12 the frost is glass: what is behind it, the art and
  * any [backdropSource] content such as the thread, blurred and saturated, then [tint]. Older versions
  * draw the pre-blurred art lined up under the pane with the page's scrim, then [tint]. Without a
  * panel (another theme, the sidebar, a test without a panel) it fills with [tint] over the background.
@@ -363,7 +387,8 @@ fun RedesignPanel(content: @Composable BoxScope.() -> Unit) {
 fun Modifier.frost(shape: Shape, tint: Color = Candy.colors.paneTint()): Modifier {
     val host = LocalArtHost.current
     val bg = Candy.colors.background
-    if (host == null) return background(tint.over(bg), shape)
+    // Gradient's surfaces are solid (RedesignTokens.Surface); only the photo frosts.
+    if (host == null || !Candy.colors.glass) return background(tint.over(bg), shape)
     if (Build.VERSION.SDK_INT >= 31) return glass(host, shape, tint)
     val at = remember { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { at.value = it.positionInRoot() }.drawWithCache {
