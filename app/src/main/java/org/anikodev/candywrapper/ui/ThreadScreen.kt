@@ -87,6 +87,8 @@ import org.anikodev.candywrapper.core.timing.Timeline
 
 /** The most images one message takes from the picker; T3's limit is 100, a phone needs fewer. */
 private const val MAX_PICKS = 6
+/** `PROVIDER_SEND_TURN_MAX_FILE_BYTES` (protocol.md 5.3). */
+private const val MAX_FILE_BYTES = 50 * 1024 * 1024
 private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
 
 /** T3's `--chat-content-max-width` (46rem): the lane messages and the composer keep to on a wide screen. */
@@ -97,7 +99,8 @@ suspend fun uploadAll(context: android.content.Context, session: EnvironmentSess
     files.mapIndexed { i, f ->
         progress(if (files.size == 1) "Uploading ${f.name}" else "Uploading ${i + 1} of ${files.size}")
         val bytes = readPick(context, f)
-        if (bytes.size > MAX_IMAGE_BYTES) throw java.io.IOException("${f.name} is over 10 MB, the limit for images.")
+        if (f.isImage && bytes.size > MAX_IMAGE_BYTES) throw java.io.IOException("${f.name} is over 10 MB, the limit for images.")
+        if (bytes.size > MAX_FILE_BYTES) throw java.io.IOException("${f.name} is over 50 MB, the limit for files.")
         session.upload(f.name, f.mimeType, bytes)
     }
 
@@ -207,6 +210,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     }
 
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris ->
+        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
+    }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
     }
 
@@ -331,6 +337,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     { act(null) { thread.setInteractionMode(if (state.meta.interactionMode == "plan") "default" else "plan") } }
                 } else null,
                 onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
+                onVoice = { note, now -> files += note; if (now) send(Delivery.AUTO) },
                 onRemoveFile = { files.remove(it) },
                 onSend = { send(Delivery.AUTO) },
                 onQueue = if (state.running) ({ send(Delivery.QUEUE) }) else null,
@@ -564,9 +572,37 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris ->
         for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
     }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
+    }
 
     var viewing by remember { mutableStateOf<ViewerState?>(null) }
     val images = remember(session) { SessionImages(graph.images, session, null) { items, index -> viewing = ViewerState(items, index) } }
+
+    fun startThread() {
+        val m = model ?: return
+        val text = draft.trim()
+        busy = "Starting"
+        error = null
+        scope.launch {
+            try {
+                val uploaded = uploadAll(context, session, files.toList()) { busy = it }
+                busy = "Starting"
+                val threadId = Commands.newId()
+                session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
+                session.dispatch(Commands.sendMessage(threadId, text, uploaded,
+                    titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
+                Timeline.mark("thread.created", threadId.take(8))
+                nav.reset(Screen.Main(envId, threadId))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = EnvironmentSession.describe(e)
+            } finally {
+                busy = null
+            }
+        }
+    }
 
     ArtEmphasisEffect(ArtEmphasis.HERO)
     CompositionLocalProvider(LocalImages provides images) { Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
@@ -594,30 +630,9 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
                     onTogglePlan = if (modeChoice.enabled) ({ interactionMode = if (interactionMode == "plan") "default" else "plan" }) else null,
                     onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     onRemoveFile = { files.remove(it) },
-                    onSend = {
-                        val m = model ?: return@Composer
-                        val text = draft.trim()
-                        busy = "Starting"
-                        error = null
-                        scope.launch {
-                            try {
-                                val uploaded = uploadAll(context, session, files.toList()) { busy = it }
-                                busy = "Starting"
-                                val threadId = Commands.newId()
-                                session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
-                                session.dispatch(Commands.sendMessage(threadId, text, uploaded,
-                                    titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
-                                Timeline.mark("thread.created", threadId.take(8))
-                                nav.reset(Screen.Main(envId, threadId))
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = EnvironmentSession.describe(e)
-                            } finally {
-                                busy = null
-                            }
-                        }
-                    },
+                    onSend = ::startThread,
+                    onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
+                    onVoice = { note, now -> files += note; if (now) startThread() },
                     onQueue = null,
                     onSteer = null,
                     onStop = {},

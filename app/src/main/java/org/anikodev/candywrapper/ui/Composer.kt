@@ -1,6 +1,12 @@
 package org.anikodev.candywrapper.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -88,7 +94,7 @@ import org.anikodev.candywrapper.core.model.ServerInfo
 /** The thread's model and modes as the composer shows them. */
 data class ComposerSettings(val model: ModelSelection?, val runtimeMode: String, val interactionMode: String)
 
-/** An image picked for the next message, read when it is sent. */
+/** An image, file or voice note picked for the next message, read when it is sent. */
 data class PickedFile(val uri: Uri, val name: String, val mimeType: String, val sizeBytes: Long) {
     /** Drawn as a thumbnail pill; anything else keeps the file chip. */
     val isImage: Boolean get() = Media.isRasterMime(mimeType)
@@ -152,7 +158,7 @@ fun describePick(context: Context, uri: Uri): PickedFile? {
             if (!c.isNull(1)) size = c.getLong(1)
         }
     }
-    val mime = resolver.getType(uri) ?: "image/jpeg"
+    val mime = resolver.getType(uri) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
     return PickedFile(uri, name, mime, size)
 }
 
@@ -233,6 +239,8 @@ fun Composer(
     canCompact: Boolean = false,
     onScanWorkspace: ((instanceId: String, cwd: String) -> Unit)? = null,
     footer: (@Composable RowScope.() -> Unit)? = null,
+    onAttachFiles: (() -> Unit)? = null,
+    onVoice: ((note: PickedFile, send: Boolean) -> Unit)? = null,
 ) {
     val c = Candy.colors
     val images = LocalImages.current
@@ -245,6 +253,20 @@ fun Composer(
         snapshotFlow { field.text.toString() }.collect { if (it != sent[0]) { sent[0] = it; latestOnText(it) } }
     }
     var menu by remember { mutableStateOf(initialMenu) }
+    val context = LocalContext.current
+    val recorder = remember { VoiceRecorder(context.applicationContext) }
+    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    val startVoice = { if (!recorder.start()) voiceError = "The microphone could not start. Another app may be using it." }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoice() else voiceError = "Allow microphone access in Android settings to record a voice note."
+    }
+    val onMic = {
+        voiceError = null
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoice()
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    if (recorder.recording) BackHandler { recorder.cancel() }
     val canSend = connected && busy == null && locked == null && (text.isNotBlank() || files.isNotEmpty())
     val canStash = busy == null && locked == null && (text.isNotBlank() || files.isNotEmpty())
     val provider = settings.model?.let { server.provider(it.instanceId) }
@@ -276,6 +298,7 @@ fun Composer(
     val anchor = remember { mutableStateOf(IntRect.Zero) }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = if (trayAbove) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (error != null) Alert(error, NoticeTone.ERROR, action = "Dismiss", onAction = onDismissError)
+        voiceError?.let { Alert(it, NoticeTone.ERROR, action = "Dismiss", onAction = { voiceError = null }) }
         Column(
             Modifier.fillMaxWidth()
                 .onGloballyPositioned { anchor.value = it.boundsInWindow().roundToIntRect() }
@@ -336,13 +359,16 @@ fun Composer(
                     }
                 },
             )
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (!recorder.recording) BoxWithConstraints(Modifier.fillMaxWidth()) {
             // T3's resting strip shows every control that fits; on a phone mode and access move into ⋯ (CompactComposerControlsMenu).
             // The model and its effort sit in the pill under the card, so the strip keeps attach and stash at the left, ⋯ and send at the right.
             val compact = maxWidth < 520.dp
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(Icons.Paperclip, "Attach images", enabled = connected && busy == null && locked == null, size = 18.dp, onClick = onAttach)
+                    val canAttach = connected && busy == null && locked == null
+                    IconButton(Icons.Image, "Attach images", enabled = canAttach, size = 18.dp, onClick = onAttach)
+                    if (onAttachFiles != null) IconButton(Icons.Paperclip, "Attach files", enabled = canAttach, size = 18.dp, onClick = onAttachFiles)
+                    if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", enabled = canAttach, size = 18.dp, onClick = onMic)
                     if (onStash != null) StashButton(stashCount, canStash, locked == null, onStash, onOpenStash)
                     if (compact) {
                         if (settings.interactionMode == "plan" && onTogglePlan != null) PlanToggle(true, locked == null, onTogglePlan)
@@ -384,8 +410,14 @@ fun Composer(
             }
             }
         }
+        if (recorder.recording && onVoice != null) VoiceBar(
+            recorder, canSend = connected && locked == null,
+            onDiscard = { recorder.cancel() },
+            onStop = { recorder.finish()?.let { onVoice(it, false) } },
+            onSend = { recorder.finish()?.let { onVoice(it, true) } },
+        )
         // The row under the card: the model pill, then under Redesign the machine row and the waiting pill, inside its corners.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        else BoxWithConstraints(Modifier.fillMaxWidth()) {
             val narrow = maxWidth < 360.dp
             Row(Modifier.fillMaxWidth().padding(horizontal = if (c.redesign) Pill.inset else 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box {
