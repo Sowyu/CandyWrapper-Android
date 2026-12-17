@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Modifier.Node
@@ -884,10 +885,10 @@ val ScreenPadding = PaddingValues(horizontal = 16.dp)
 
 /**
  * Content fades out over [fade] instead of being cut, ending [lift] above the bottom edge, where a
- * footer or the composer sits over it, and over [top] at the top edge under a header. The offscreen
+ * footer or the composer sits over it, and from [topFrom] to [top] at the top under a header. The offscreen
  * layer redraws only when the content does.
  */
-fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp, top: Dp = 0.dp): Modifier = this
+fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp, top: Dp = 0.dp, topFrom: Dp = 0.dp): Modifier = this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -897,7 +898,14 @@ fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp, top: Dp = 0.dp): Modifier = t
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
         if (top > 0.dp) drawRect(
-            androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = top.toPx()),
+            androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = topFrom.toPx(), endY = top.toPx()),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/** Lays the content out [width] wide, centred on its own wider box, so a 44 dp touch box can overlap its neighbours. */
+fun Modifier.narrowTo(width: Dp) = layout { measurable, constraints ->
+    val p = measurable.measure(constraints.copy(minWidth = 0))
+    val w = minOf(p.width, width.roundToPx())
+    layout(w, p.height) { p.place((w - p.width) / 2, 0) }
+}

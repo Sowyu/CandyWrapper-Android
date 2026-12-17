@@ -801,7 +801,8 @@ private fun CapyRow(info: RowInfo, now: Long, inSection: Boolean, menuOpen: Bool
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!inSection) {
-                Icon(Icons.Folder, c.sidebarMutedForeground, 16.dp, Modifier.padding(end = 8.dp))
+                // The thread's project icon where the Mac draws a folder (the user on the phone, 2026-12-17).
+                ProjectIcon(info.projectRef, info.project, Modifier.padding(end = 8.dp), size = 16.dp)
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

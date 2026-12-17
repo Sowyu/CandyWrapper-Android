@@ -319,7 +319,9 @@ private fun GalleryGrid(images: List<GalleryImage>, extras: HeaderExtras?, colum
         verticalItemSpacing = 8.dp,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(images, key = { it.pixelKey }) { image ->
+        // The merge keeps one tile per dedupeKey, so it is unique; two views of one path at one time can share a pixelKey,
+        // and a repeated key crashes a lazy grid.
+        items(images, key = { it.dedupeKey }) { image ->
             GalleryTile(image, ThreadGallery.caption(image, relativeTime(image.atMs, now)), extras) { onTile(images.indexOf(image)) }
         }
     }
@@ -349,7 +351,10 @@ private fun GalleryTile(image: GalleryImage, caption: String, extras: HeaderExtr
         extras?.extras?.markFailed(image)
     }
     val known = remember(image.pixelKey) { image.attempts.firstNotNullOfOrNull { images?.size(it) } }
-    val aspect = (known?.let { it.height.toFloat() / it.width } ?: bitmap?.let { it.height.toFloat() / it.width } ?: 0.75f).coerceIn(0.3f, 3f)
+    // A size of 0 x 0 gives NaN, which aspectRatio rejects with a crash; fall back to 4:3.
+    val ratio = known?.takeIf { it.width > 0 && it.height > 0 }?.let { it.height.toFloat() / it.width }
+        ?: bitmap?.takeIf { it.width > 0 && it.height > 0 }?.let { it.height.toFloat() / it.width } ?: 0.75f
+    val aspect = ratio.coerceIn(0.3f, 3f)
     val shape = RoundedCornerShape(Radius.md)
     Column(
         Modifier.clickable(role = Role.Image, onClickLabel = "Open image", onClick = onClick)

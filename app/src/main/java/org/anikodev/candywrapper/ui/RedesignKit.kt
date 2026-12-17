@@ -201,7 +201,7 @@ fun HeaderPill(
 ) {
     val c = Candy.colors
     Row(
-        Modifier.padding(end = 4.dp).height(36.dp),
+        Modifier.padding(end = 10.dp).height(36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         view.cost?.takeIf { it.shows }?.let { cost -> CostFigure(cost) { extras?.extras?.costOpened() } }
@@ -227,7 +227,8 @@ fun HeaderPill(
 /** A pill-sized ghost icon control for the header pill, inside a 44dp touch target. */
 @Composable
 fun PillIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, box: Dp = 32.dp, onClick: () -> Unit) =
-    IconButton(icon, description, tint = Candy.colors.foreground, size = 16.dp, box = box, onClick = onClick)
+    // The 44 dp touch box takes only [box] in the row, so header icons sit close (the user on the phone, 2026-12-17).
+    IconButton(icon, description, Modifier.narrowTo(box), tint = Candy.colors.foreground, size = 16.dp, box = box, onClick = onClick)
 
 /** Anthropic's "A" mark: Redesign draws Claude as its provider with its maker's logo, like OpenAI's for Codex. */
 val AnthropicMark: androidx.compose.ui.graphics.vector.ImageVector by lazy {

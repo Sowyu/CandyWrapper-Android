@@ -612,43 +612,48 @@ fun ThreadView(
     var actions by remember { mutableStateOf(menuOpen) }
     ArtEmphasisEffect(ArtEmphasis.THREAD)
     Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
-        TopBar(
-            title, subtitle = subtitle,
-            subtitleColor = if (subtitleError) c.errorForeground else c.mutedForeground,
-            leading = if (!shell.wide) ({ SidebarButton() }) else null,
-            titleLead = project?.let { p -> { ProjectIcon(p, p.title) } },
-            onTitleClick = { actions = true },
-        ) {
-            val actionsButton: @Composable () -> Unit = {
-                Box {
-                    if (c.redesign) PillIcon(Icons.Ellipsis, "Thread actions") { actions = true }
-                    else IconButton(Icons.Ellipsis, "Thread actions", tint = c.foreground) { actions = true }
-                    Menu(actions, { actions = false }, alignEnd = true, minWidth = 220.dp) { menu { actions = false } }
-                }
-            }
-            pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp), size = 16.dp) }
-            if (c.redesign) {
-                val diff = remember(state.items) { latestDiff(state.items) }
-                HeaderPill(diff, onDiff, actionsButton)
-            } else actionsButton()
-        }
-        if (banner != null) Box(Modifier.widthIn(max = ChatLaneWidth).fillMaxWidth().align(Alignment.CenterHorizontally)) { banner() }
         // The thread runs on under the composer and its pills; the list pads its end by their height
         // so the newest row can still scroll clear of them.
         var bottomPx by remember { mutableIntStateOf(0) }
         val bottomInset = with(LocalDensity.current) { bottomPx.toDp() }
         val toEnd = remember { ScrollToEnd() }
-        Box(Modifier.weight(1f).fillMaxWidth()) { CompositionLocalProvider(LocalScrollToEnd provides toEnd) {
+        // The thread also runs up under the header and the banner, which float over it, so no strip sits empty there.
+        var topPx by remember { mutableIntStateOf(0) }
+        val topInset = with(LocalDensity.current) { topPx.toDp() }
+        Box(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalScrollToEnd provides toEnd) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val side = maxOf(16.dp, (maxWidth - ChatLaneWidth) / 2)
                 if (state.items.isEmpty()) {
-                    Column(Modifier.fillMaxSize().padding(start = side, end = side, top = 16.dp, bottom = 16.dp + bottomInset)) { empty() }
+                    Column(Modifier.fillMaxSize().padding(start = side, end = side, top = 16.dp + topInset, bottom = 16.dp + bottomInset)) { empty() }
                 } else {
-                    Timeline(state, host, workingSince, working, side, bottomInset, bottomInset - floatingTop, onLoadOlder)
+                    Timeline(state, host, workingSince, working, side, topInset, bottomInset, bottomInset - floatingTop, onLoadOlder)
                 }
             }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }, contentAlignment = Alignment.BottomCenter) {
                 Column(Modifier.widthIn(max = ChatLaneWidth + 24.dp).fillMaxWidth(), content = bottom)
+            }
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topPx = it.height }) {
+            TopBar(
+                title, subtitle = subtitle,
+                subtitleColor = if (subtitleError) c.errorForeground else c.mutedForeground,
+                leading = if (!shell.wide) ({ SidebarButton() }) else null,
+                titleLead = project?.let { p -> { ProjectIcon(p, p.title) } },
+                onTitleClick = { actions = true },
+            ) {
+                val actionsButton: @Composable () -> Unit = {
+                    Box {
+                        if (c.redesign) PillIcon(Icons.Ellipsis, "Thread actions") { actions = true }
+                        else IconButton(Icons.Ellipsis, "Thread actions", tint = c.foreground) { actions = true }
+                        Menu(actions, { actions = false }, alignEnd = true, minWidth = 220.dp) { menu { actions = false } }
+                    }
+                }
+                pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp), size = 16.dp) }
+                if (c.redesign) {
+                    val diff = remember(state.items) { latestDiff(state.items) }
+                    HeaderPill(diff, onDiff, actionsButton)
+                } else actionsButton()
+            }
+            if (banner != null) Box(Modifier.widthIn(max = ChatLaneWidth).fillMaxWidth().align(Alignment.CenterHorizontally)) { banner() }
             }
         } }
     }
@@ -687,7 +692,7 @@ fun ScrollToEndPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSince: Long, working: Boolean, side: Dp, bottomInset: Dp, composerTop: Dp, loadOlder: () -> Unit) {
+private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSince: Long, working: Boolean, side: Dp, topInset: Dp, bottomInset: Dp, composerTop: Dp, loadOlder: () -> Unit) {
     val c = Candy.colors
     val listState = rememberLazyListState()
     // Newest at the bottom with no scroll work: the list is reversed and laid out from the end.
@@ -717,10 +722,10 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
             // of the fade sits under the composer's rounded top.
             // Rows fade from below the agents pill, which floats over sharp rows, into the composer, and fade under
             // the header. ponytail: a fade, the RenderEffect blur chain drew nothing on a phone; retry a blur only with a device to check it on
-            Modifier.fillMaxSize().bottomFade(30.dp, lift = (composerTop - 24.dp).coerceAtLeast(0.dp), top = 24.dp),
+            Modifier.fillMaxSize().bottomFade(30.dp, lift = (composerTop - 24.dp).coerceAtLeast(0.dp), top = topInset + 12.dp, topFrom = (topInset - 16.dp).coerceAtLeast(0.dp)),
             state = listState,
             reverseLayout = true,
-            contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 16.dp + bottomInset),
+            contentPadding = PaddingValues(start = side, end = side, top = 8.dp + topInset, bottom = 16.dp + bottomInset),
         ) {
             if (showWorking) item(key = "working", contentType = "working") { WorkingRow(workingSince, state.queued.size) }
             items(reversed, key = { it.key }, contentType = { contentType(it) }) { item ->

@@ -455,7 +455,7 @@ fun Composer(
                     val canAttach = connected && busy == null && locked == null
                     // T3 mobile's one "+" (ComposerAttachmentMenu): Photo Library and Choose Files.
                     Box {
-                        IconButton(Icons.Plus, "Attach", enabled = canAttach, size = 18.dp) {
+                        IconButton(Icons.Plus, "Attach", Modifier.narrowTo(StripStep), enabled = canAttach, size = 18.dp) {
                             if (onAttachFiles == null) onAttach() else menu = Picker.ATTACH
                         }
                         Menu(menu == Picker.ATTACH, { menu = null }, side = MenuSide.ABOVE, minWidth = 200.dp) {
@@ -463,8 +463,7 @@ fun Composer(
                             onAttachFiles?.let { MenuItem("Choose Files", Icons.Paperclip) { menu = null; it() } }
                         }
                     }
-                    // The 44 dp touch boxes overlap by 12 dp so the two glyphs sit a normal gap apart.
-                    if (onStash != null) Box(Modifier.pullLeft(12.dp)) { StashButton(stashCount, canStash, locked == null, onStash, onOpenStash) }
+                    if (onStash != null) Box(Modifier.narrowTo(StripStep)) { StashButton(stashCount, canStash, locked == null, onStash, onOpenStash) }
                     if (onTogglePlan != null) PlanToggle(settings.interactionMode == "plan", locked == null, onTogglePlan)
                 }
                 // CandyWrapper `ComposerLogic.primaryAction`: the check while editing a queued message, Stop on an
@@ -484,7 +483,7 @@ fun Composer(
                     ) { menu = Picker.ACCESS }
                     AccessMenu(menu == Picker.ACCESS, server, settings, onRuntimeMode) { menu = null }
                 }
-                if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", enabled = connected && busy == null && locked == null, size = 18.dp, onClick = onMic)
+                if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", Modifier.narrowTo(StripStep), enabled = connected && busy == null && locked == null, size = 18.dp, onClick = onMic)
                 Box {
                     SendButton(face, canSend, onClick = if (stop) onStop else onSend, onLongClick = if (onQueue != null && !stop && !editingQueued && canSend) ({ menu = Picker.SEND }) else null)
                     Menu(menu == Picker.SEND, { menu = null }, side = MenuSide.ABOVE, alignEnd = true, minWidth = 240.dp) {
@@ -846,9 +845,8 @@ fun Switch(on: Boolean) {
     }
 }
 
-/** Draws the content [by] to the left and takes that much less width, so a touch box can overlap its neighbour. */
-private fun Modifier.pullLeft(by: Dp) = layout { measurable, constraints ->
-    val p = measurable.measure(constraints)
-    val shift = by.roundToPx()
-    layout((p.width - shift).coerceAtLeast(0), p.height) { p.place(-shift, 0) }
-}
+/**
+ * Every glyph in the strip under the prompt sits this far from the next, each in a 44 dp touch box that overlaps
+ * its neighbours, so the left and right groups space alike (the user on the phone, 2026-12-17).
+ */
+private val StripStep = 40.dp
