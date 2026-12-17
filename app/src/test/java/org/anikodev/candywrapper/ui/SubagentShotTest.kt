@@ -1,5 +1,6 @@
 package org.anikodev.candywrapper.ui
 
+import androidx.compose.ui.unit.dp
 import org.anikodev.candywrapper.core.model.RootTurnStatus
 import org.anikodev.candywrapper.core.model.SubagentRecord
 import org.anikodev.candywrapper.core.model.SubagentStrip
@@ -68,7 +69,7 @@ class SubagentShotTest {
             title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
             state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
         ) {
-            Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip()) {} }
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap), contentAlignment = Alignment.CenterEnd) { SubagentsPill(strip()) {} }
             ThreadShotTest.ThreadComposer(running = true, tray = false)
         }
     }
@@ -92,7 +93,7 @@ class SubagentShotTest {
             title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
             state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
         ) {
-            Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip()) {} }
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap), contentAlignment = Alignment.CenterEnd) { SubagentsPill(strip()) {} }
             Composer(
                 text = "", onText = {}, settings = ComposerSettings(ThreadFixtures.model, "full-access", "default"), server = ThreadFixtures.server,
                 running = true, canStop = true, files = emptyList(), busy = null, error = null, connected = true,

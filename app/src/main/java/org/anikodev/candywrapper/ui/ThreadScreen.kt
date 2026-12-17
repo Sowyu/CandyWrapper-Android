@@ -420,8 +420,10 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             }
             // A subagent's way back up, and the agents pill, float over the thread above the composer.
             if ((parentId != null || strip.rows.isNotEmpty()) && !stashOpen) {
-                Row(Modifier.fillMaxWidth().padding(bottom = Pill.gap), horizontalArrangement = Arrangement.spacedBy(Pill.gap, Alignment.CenterHorizontally)) {
+                // Back to parent at the left, the agents pill at the right like the Mac's; Scroll to bottom floats between.
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap)) {
                     if (parentId != null) BackToParentPill { openParent() }
+                    Spacer(Modifier.weight(1f))
                     if (strip.rows.isNotEmpty()) SubagentsPill(strip) { agentsOpen = true }
                 }
             }
@@ -708,10 +710,11 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
         if (scrolledUp) {
             // T3's scroll-to-bottom pill.
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp + bottomInset).clip(RoundedCornerShape(50)).background(c.popover)
-                    .border(1.dp, c.border, RoundedCornerShape(50))
+                // In the pill row above the composer, square like the pills beside it.
+                Modifier.align(Alignment.BottomCenter).padding(bottom = Pill.gap + composerTop).height(Pill.height)
+                    .clip(RoundedCornerShape(Radius.md)).background(c.popover).border(1.dp, c.border, RoundedCornerShape(Radius.md))
                     .clickable(role = Role.Button, onClickLabel = "Jump to the newest message") { scope.launch { listState.scrollToItem(0) } }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.ArrowDown, c.foreground, 14.dp)

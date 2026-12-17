@@ -156,27 +156,41 @@ private fun StatusMark(status: String) {
 }
 
 /**
- * The pill centred over the composer while the thread has subagents, as in T3's phone app: the people glyph and
- * "live/total" ("2/3"). A tap opens [AgentsSheet]. Redesign floats it frosted like the pills under the composer;
- * T3 classic draws it on the card with a hairline.
+ * The Mac's subagent pill (SubagentStripPillView) at the right of the row above the composer: a status glyph (the
+ * moving grid while any agent works, a muted check once all are done, a red alert when one failed), then each
+ * provider's logo with its count, live agents while any run, else all of them, and an up chevron. A tap opens
+ * the Agents sheet.
  */
 @Composable
 fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
     val c = Candy.colors
-    // Square-cornered like the model and machine pills.
     val shape = RoundedCornerShape(Radius.md)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val tint = if (pressed) c.foreground else c.mutedForeground
+    val live = strip.rows.filter { !it.finished }
+    val groups = remember(strip) { (live.ifEmpty { strip.rows }).groupBy { it.driver.ifEmpty { null } }.map { (d, rows) -> d to rows.size } }
     Row(
         Modifier.height(Pill.height).let { if (c.redesign) it.floating(shape) else it.clip(shape).background(c.card).border(1.dp, c.border, shape) }
             .clickable(source, null, role = Role.Button, onClickLabel = "Show agents", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = "${strip.activeCount} of ${strip.rows.size} agents working" }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(Icons.Users, if (pressed) c.foreground else c.mutedForeground, 14.dp)
-        Txt(strip.pillCount, CandyType.xsMedium.merge(Tabular), if (pressed) c.foreground else c.secondaryLabel, maxLines = 1)
+        when {
+            live.isNotEmpty() -> DotGrid(c.info, Modifier.size(12.dp), running = true, small = true)
+            strip.rows.any { it.status == SubagentStrip.Status.FAILED } -> Icon(Icons.CircleAlert, c.error, 12.dp)
+            else -> Icon(Icons.CircleCheck, c.mutedForeground, 12.dp)
+        }
+        for ((driver, count) in groups) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                val (glyph, color) = providerIcon(driver)
+                Icon(glyph, if (color == Color.Unspecified) color else tint, 12.dp)
+                Txt("$count", CandyType.xsMedium.merge(Tabular), if (pressed) c.foreground else c.secondaryLabel, maxLines = 1)
+            }
+        }
+        Icon(Icons.ChevronUp, tint, 12.dp)
     }
 }
 
