@@ -110,6 +110,10 @@ object Media {
         put("disposition", "inline")
     })
 
+    /** A page an agent published with `html_render`, served inline as HTML (CandyWrapper `webAssetURL`). */
+    fun htmlPage(page: org.anikodev.candywrapper.core.model.HtmlPage) =
+        MediaItem(MediaKind.HTML, attachment(ChatAttachment("file", page.attachmentId, page.fileName, "text/html")), "text/html", null)
+
     /** A file on the computer: absolute, or relative to the thread's workspace (contracts `media-file`). */
     fun mediaFile(threadId: String, path: String) = ImageRef.Asset("media-file:$threadId:$path", path.substringAfterLast('/'), buildJsonObject {
         put("_tag", "media-file")

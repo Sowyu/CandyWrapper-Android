@@ -156,6 +156,8 @@ class MediaTest {
         val voice = Media.attachmentMedia(ChatAttachment("file", "att-9", "Voice.m4a", "audio/mp4", 10))!!
         assertEquals(json("""{"_tag":"attachment","attachmentId":"att-9","fileName":"Voice.m4a","mimeType":"audio/mp4","disposition":"inline"}"""), (voice.ref as ImageRef.Asset).resource)
         assertNull(Media.attachmentMedia(ChatAttachment("image", "i", "a.png", "image/png", 1)))
+        val page = Media.htmlPage(org.anikodev.candywrapper.core.model.HtmlPage("att-p", "Sales: Q3"))
+        assertEquals(json("""{"_tag":"attachment","attachmentId":"att-p","fileName":"Sales Q3.html","mimeType":"text/html","disposition":"inline"}"""), (page.ref as ImageRef.Asset).resource)
         assertEquals("video/mp4", Media.attachmentMedia(ChatAttachment("file", "v", "clip.mp4", "application/octet-stream", 1))!!.mimeType)
     }
 

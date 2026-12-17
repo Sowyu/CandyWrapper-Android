@@ -335,7 +335,9 @@ class OrchestratorChatTest {
         val item = WireJson.parseToJsonElement(
             """{"id":"i1","type":"dynamic_tool","status":"completed","toolName":"mcp__t3-code__html_render","output":{"content":[{"type":"text","text":"{\"htmlRender\":{\"attachmentId\":\"att-9\",\"title\":\" Sales \",\"height\":480}}"}]}}""",
         ) as JsonObject
-        assertEquals(HtmlPage("att-9", "Sales"), TurnRow.fromItem(item)?.htmlPage)
+        assertEquals(HtmlPage("att-9", "Sales", 480), TurnRow.fromItem(item)?.htmlPage)
+        assertEquals(2000, HtmlPage.clampHeight(9e9))
+        assertEquals(80, HtmlPage.clampHeight(1.0))
         val failed = WireJson.parseToJsonElement("""{"id":"i2","type":"dynamic_tool","status":"completed","toolName":"html_render","output":{"isError":true,"structuredContent":{"htmlRender":{"attachmentId":"a","title":"x","height":1}}}}""") as JsonObject
         assertNull(TurnRow.fromItem(failed)?.htmlPage)
     }

@@ -16,7 +16,7 @@ import org.anikodev.candywrapper.core.json.str
  * `htmlRenderFromToolItem`). The page itself is an attachment the app opens through a signed `assets.createUrl`.
  */
 @Serializable
-data class HtmlPage(val attachmentId: String, val title: String) {
+data class HtmlPage(val attachmentId: String, val title: String, val height: Int = DEFAULT_HEIGHT) {
     /** `htmlRenderFileName`. */
     val fileName: String
         get() {
@@ -25,6 +25,11 @@ data class HtmlPage(val attachmentId: String, val title: String) {
         }
 
     companion object {
+        const val DEFAULT_HEIGHT = 480
+
+        /** `clampHtmlRenderHeight` (htmlRender.ts:145-147): the frame's CSS height, 80 to 2000. */
+        fun clampHeight(h: Double): Int = Math.round(h).toInt().coerceIn(80, 2000)
+
         /** A completed, not failed `dynamic_tool` item of T3's `html_render`, else null. */
         fun fromItem(o: JsonObject): HtmlPage? {
             if (o.str("type") != "dynamic_tool" || o.str("status") != "completed") return null
@@ -35,8 +40,8 @@ data class HtmlPage(val attachmentId: String, val title: String) {
             val ref = data?.get("htmlRender") as? JsonObject ?: return null
             val id = ref.str("attachmentId")?.takeIf { it.isNotEmpty() && it.length <= 256 } ?: return null
             val title = ref.str("title") ?: return null
-            if ((ref["height"] as? JsonPrimitive)?.doubleOrNull?.isFinite() != true) return null
-            return HtmlPage(id, title.trim().take(200).ifEmpty { "HTML" })
+            val height = (ref["height"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } ?: return null
+            return HtmlPage(id, title.trim().take(200).ifEmpty { "HTML" }, clampHeight(height))
         }
 
         /** `resolveT3McpToolName` for this one tool: the bare name in any provider's spelling. */
