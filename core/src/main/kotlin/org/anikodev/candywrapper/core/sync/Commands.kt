@@ -155,6 +155,12 @@ object Commands {
         })
     }
 
+    /** Asks the server for a fresh title from the conversation (`thread.metadata.update` `regenerateTitle`). */
+    fun regenerateTitle(threadId: String) = command("thread.metadata.update", threadId) { put("regenerateTitle", true) }
+
+    /** Deletes the thread and its history for good (`thread.delete`). */
+    fun delete(threadId: String) = command("thread.delete", threadId)
+
     fun archive(threadId: String) = command("thread.archive", threadId)
 
     fun unarchive(threadId: String) = command("thread.unarchive", threadId)

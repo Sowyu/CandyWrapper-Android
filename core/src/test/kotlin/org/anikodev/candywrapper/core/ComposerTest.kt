@@ -86,6 +86,8 @@ class ComposerTest {
         assertEquals(json("""{"type":"thread.visit","visitedAt":"2026-10-09T09:12:47.701Z"}"""), JsonObject(shape(Commands.visit("t", 1791537167701))))
         assertEquals(json("""{"type":"thread.metadata.update","title":"New name"}"""), JsonObject(shape(Commands.rename("t", "  New name "))))
         assertEquals(json("""{"type":"thread.archive"}"""), JsonObject(shape(Commands.archive("t"))))
+        assertEquals(json("""{"type":"thread.delete"}"""), JsonObject(shape(Commands.delete("t"))))
+        assertEquals(json("""{"type":"thread.metadata.update","regenerateTitle":true}"""), JsonObject(shape(Commands.regenerateTitle("t"))))
         // contracts orchestrationV2.ts thread.settle / unsettle / snooze / unsnooze / pin / unpin.
         assertEquals(json("""{"type":"thread.settle"}"""), JsonObject(shape(Commands.settle("t"))))
         assertEquals(json("""{"type":"thread.unsettle","reason":"user"}"""), JsonObject(shape(Commands.unsettle("t"))))
