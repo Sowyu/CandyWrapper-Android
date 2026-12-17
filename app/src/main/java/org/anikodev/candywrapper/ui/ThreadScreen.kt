@@ -372,6 +372,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             onDiff = { d -> nav.push(Screen.Diff(envId, threadId, d.checkpointId, d.title)) },
             banner = parentId?.let { id -> { ParentLink(shell.find(envId, id)?.title ?: "Parent thread", ::openParent) } },
             pullRequest = summary?.pullRequest,
+            floatingTop = if (strip.rows.isNotEmpty() && !stashOpen && state.lineage?.providerNative != true) Pill.height + Pill.gap else 0.dp,
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
                 MenuItem("Regenerate title", Icons.Sparkles, enabled = live) { close(); act(null) { session.dispatch(Commands.regenerateTitle(threadId)) } }
@@ -592,6 +593,8 @@ fun ThreadView(
     /** A line under the header, such as a subagent's way back to its parent. */
     banner: (@Composable () -> Unit)? = null,
     pullRequest: PullRequestBadge? = null,
+    /** How much of [bottom]'s top is a floating pill over the thread rather than the composer. */
+    floatingTop: Dp = 0.dp,
     bottom: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Candy.colors
@@ -630,7 +633,7 @@ fun ThreadView(
                 if (state.items.isEmpty()) {
                     Column(Modifier.fillMaxSize().padding(start = side, end = side, top = 16.dp, bottom = 16.dp + bottomInset)) { empty() }
                 } else {
-                    Timeline(state, host, workingSince, working, side, bottomInset, onLoadOlder)
+                    Timeline(state, host, workingSince, working, side, bottomInset, bottomInset - floatingTop, onLoadOlder)
                 }
             }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }, contentAlignment = Alignment.BottomCenter) {
@@ -640,11 +643,8 @@ fun ThreadView(
     }
 }
 
-/** How far above the screen's bottom edge the thread starts fading out. */
-private val TimelineEndFade = 48.dp
-
 @Composable
-private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSince: Long, working: Boolean, side: Dp, bottomInset: Dp, loadOlder: () -> Unit) {
+private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSince: Long, working: Boolean, side: Dp, bottomInset: Dp, composerTop: Dp, loadOlder: () -> Unit) {
     val c = Candy.colors
     val listState = rememberLazyListState()
     // Newest at the bottom with no scroll work: the list is reversed and laid out from the end.
@@ -672,7 +672,9 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
         LazyColumn(
             // Rows fade out just above the composer instead of being cut at its edge; the last 8 dp
             // of the fade sits under the composer's rounded top.
-            Modifier.fillMaxSize().bottomFade(TimelineEndFade, lift = (bottomInset - 8.dp).coerceAtLeast(0.dp), top = 24.dp),
+            // Rows blur progressively from below the agents pill, which floats over sharp rows, down into the
+            // composer (the user on the phone, 2026-12-17), and fade under the header.
+            Modifier.fillMaxSize().bottomBlur(start = composerTop + 6.dp, end = (composerTop - 24.dp).coerceAtLeast(0.dp), top = 24.dp),
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 16.dp + bottomInset),

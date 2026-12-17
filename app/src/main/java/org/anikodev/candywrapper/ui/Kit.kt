@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.node.DelegatableNode
@@ -901,3 +902,34 @@ fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp, top: Dp = 0.dp): Modifier = t
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/**
+ * Content blurs more and more from [start] above the bottom edge to full [radius] at [end] above it,
+ * and fades over [top] at the top edge. The blurred copy crossfades with the sharp one (sharp
+ * times 1 - m plus blur times m, m running 0 to 1 down the band), so no sharp glyph shows through.
+ * Android 11 and older have no RenderEffect and fade out over the band instead.
+ */
+fun Modifier.bottomBlur(start: Dp, end: Dp, radius: Dp = 12.dp, top: Dp = 0.dp): Modifier =
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) bottomFade(start - end, lift = end, top = top)
+    else this
+        .graphicsLayer {
+            val from = size.height - start.toPx()
+            val to = size.height - end.toPx()
+            renderEffect = progressiveBlur(from, to, radius.toPx()).asComposeRenderEffect()
+        }
+        .let { if (top > 0.dp) it.bottomFade(0.dp, lift = 0.dp, top = top) else it }
+
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
+private fun progressiveBlur(from: Float, to: Float, radius: Float): android.graphics.RenderEffect {
+    fun mask(a: Int, b: Int) = android.graphics.RenderEffect.createShaderEffect(
+        android.graphics.LinearGradient(0f, from, 0f, maxOf(to, from + 1f), a, b, android.graphics.Shader.TileMode.CLAMP),
+    )
+    val sharp = android.graphics.RenderEffect.createOffsetEffect(0f, 0f)
+    val blur = android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP)
+    val black = android.graphics.Color.BLACK
+    val clear = android.graphics.Color.TRANSPARENT
+    // Keep the sharp content where the band has not begun and the blur where it has, then add the two.
+    val sharpPart = android.graphics.RenderEffect.createBlendModeEffect(mask(black, clear), sharp, android.graphics.BlendMode.SRC_IN)
+    val blurPart = android.graphics.RenderEffect.createBlendModeEffect(mask(clear, black), blur, android.graphics.BlendMode.SRC_IN)
+    return android.graphics.RenderEffect.createBlendModeEffect(sharpPart, blurPart, android.graphics.BlendMode.PLUS)
+}

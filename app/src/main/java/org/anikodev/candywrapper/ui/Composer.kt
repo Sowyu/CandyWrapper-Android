@@ -51,6 +51,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntRect
@@ -462,16 +463,8 @@ fun Composer(
                             onAttachFiles?.let { MenuItem("Choose Files", Icons.Paperclip) { menu = null; it() } }
                         }
                     }
-                    if (onStash != null) StashButton(stashCount, canStash, locked == null, onStash, onOpenStash)
-                    // Access always shows as its own chip, the mode's glyph, with the name when the strip has room.
-                    ControlDivider()
-                    Box {
-                        SelectChip(
-                            runtimeModeLabel(settings.runtimeMode), icon = runtimeModeIcon(settings.runtimeMode), description = "Access: ${runtimeModeLabel(settings.runtimeMode)}",
-                            enabled = locked == null, open = menu == Picker.ACCESS, showLabel = !compact,
-                        ) { menu = Picker.ACCESS }
-                        AccessMenu(menu == Picker.ACCESS, server, settings, onRuntimeMode) { menu = null }
-                    }
+                    // The 44 dp touch boxes overlap by 12 dp so the two glyphs sit a normal gap apart.
+                    if (onStash != null) Box(Modifier.pullLeft(12.dp)) { StashButton(stashCount, canStash, locked == null, onStash, onOpenStash) }
                     if (onTogglePlan != null) PlanToggle(settings.interactionMode == "plan", locked == null, onTogglePlan)
                 }
                 // CandyWrapper `ComposerLogic.primaryAction`: the check while editing a queued message, Stop on an
@@ -483,6 +476,14 @@ fun Composer(
                     else -> SendFace.SEND
                 }
                 val stop = face == SendFace.STOP
+                // Access sits at the right before the mic: the mode's glyph, with its name when the strip has room.
+                Box {
+                    SelectChip(
+                        runtimeModeLabel(settings.runtimeMode), icon = runtimeModeIcon(settings.runtimeMode), description = "Access: ${runtimeModeLabel(settings.runtimeMode)}",
+                        enabled = locked == null, open = menu == Picker.ACCESS, showLabel = !compact,
+                    ) { menu = Picker.ACCESS }
+                    AccessMenu(menu == Picker.ACCESS, server, settings, onRuntimeMode) { menu = null }
+                }
                 if (onVoice != null) IconButton(Icons.Mic, "Record a voice note", enabled = connected && busy == null && locked == null, size = 18.dp, onClick = onMic)
                 Box {
                     SendButton(face, canSend, onClick = if (stop) onStop else onSend, onLongClick = if (onQueue != null && !stop && !editingQueued && canSend) ({ menu = Picker.SEND }) else null)
@@ -806,7 +807,7 @@ private fun OptionItems(
 /** The access mode picker (42-access-mode-picker), in T3's words. */
 @Composable
 private fun AccessMenu(open: Boolean, server: ServerInfo, settings: ComposerSettings, onRuntimeMode: (String) -> Unit, onDismiss: () -> Unit) {
-    Menu(open, onDismiss, side = MenuSide.ABOVE, minWidth = 280.dp) {
+    Menu(open, onDismiss, side = MenuSide.ABOVE, alignEnd = true, minWidth = 280.dp) {
         AccessItems(server, settings) { mode -> onRuntimeMode(mode); onDismiss() }
     }
 }
@@ -843,4 +844,11 @@ fun Switch(on: Boolean) {
     ) {
         Box(Modifier.size(16.dp).clip(CircleShape).background(knob))
     }
+}
+
+/** Draws the content [by] to the left and takes that much less width, so a touch box can overlap its neighbour. */
+private fun Modifier.pullLeft(by: Dp) = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val shift = by.roundToPx()
+    layout((p.width - shift).coerceAtLeast(0), p.height) { p.place(-shift, 0) }
 }

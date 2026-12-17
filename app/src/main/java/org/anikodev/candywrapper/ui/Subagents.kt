@@ -163,7 +163,8 @@ private fun StatusMark(status: String) {
 @Composable
 fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
     val c = Candy.colors
-    val shape = RoundedCornerShape(50)
+    // Square-cornered like the model and machine pills.
+    val shape = RoundedCornerShape(Radius.md)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Row(
