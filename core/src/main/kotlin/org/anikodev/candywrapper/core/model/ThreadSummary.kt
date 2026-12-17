@@ -3,6 +3,7 @@ package org.anikodev.candywrapper.core.model
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import org.anikodev.candywrapper.core.json.arr
+import org.anikodev.candywrapper.core.json.bool
 import org.anikodev.candywrapper.core.json.obj
 import org.anikodev.candywrapper.core.json.str
 
@@ -48,6 +49,8 @@ data class ThreadSummary(
     val returnTime: Long = 0,
     /** When the user last sent to it (`sortWorkingThreadsBySend`): created, or the last authored message. */
     val sendTime: Long = 0,
+    /** The usage-limit recovery banner's facts, only while the thread is [StatusPill.LIMITED]. */
+    val limit: UsageLimit? = null,
 ) {
     /**
      * client-runtime `isThreadWorking`: busy without the user, so the Working shelf takes it. A run
@@ -154,6 +157,7 @@ data class ThreadSummary(
                 providerInstanceId = o.str("providerInstanceId") ?: o.obj("modelSelection")?.str("instanceId"),
                 returnTime = maxOf(createdAt, time(o.str("unsettledAt")), requested, completed),
                 sendTime = maxOf(createdAt, authored),
+                limit = if (pill == StatusPill.LIMITED) UsageLimit.from(o, completed.takeIf { it > 0 } ?: updatedAt, settled) else null,
             )
         }
 
@@ -206,6 +210,39 @@ data class ThreadSummary(
         }
 
         fun time(iso: String?): Long = if (iso == null) 0 else runCatching { Instant.parse(iso).toEpochMilli() }.getOrDefault(0)
+    }
+}
+
+/**
+ * T3's `UsageLimitRecoveryBanner` (`limitRecoveryScheduleState`): the run that hit the limit, the
+ * reset time as the shell sent it, whether auto-resume can be scheduled and whether it is.
+ */
+data class UsageLimit(val runId: String, val resetAt: String?, val canSchedule: Boolean, val autoResume: Boolean) {
+    val resetAtMs: Long get() = ThreadSummary.time(resetAt)
+
+    /** "Resumes {time}" while an auto-resume is ahead, "Reset {time}" once passed, else "Resets {time}". */
+    fun description(nowMs: Long, format: (Long) -> String): String {
+        val reset = resetAtMs.takeIf { it > 0 } ?: return "Reset time unavailable; retry manually"
+        // ponytail: ignores a snooze past the reset (T3 then shows the later snooze time); read snoozedUntil if that confuses anyone.
+        return when {
+            autoResume && reset > nowMs -> "Resumes ${format(reset)}"
+            reset <= nowMs -> "Reset ${format(reset)}"
+            else -> "Resets ${format(reset)}"
+        }
+    }
+
+    companion object {
+        fun from(o: JsonObject, stoppedAt: Long, settled: Boolean): UsageLimit? {
+            val runId = o.str("latestRunId") ?: return null
+            val resetAt = o.str("usageLimitResetAt")
+            val reset = ThreadSummary.time(resetAt)
+            // The server refuses recovery changes while a request is pending.
+            val canSchedule = !settled && o.obj("pendingRuntimeRequest") == null && reset > 0 && reset > stoppedAt
+            val recovery = o.obj("limitRecovery")
+            val auto = canSchedule && recovery?.str("runId") == runId && recovery.str("resetAt") == resetAt &&
+                recovery.bool("autoResume") == true
+            return UsageLimit(runId, resetAt, canSchedule, auto)
+        }
     }
 }
 

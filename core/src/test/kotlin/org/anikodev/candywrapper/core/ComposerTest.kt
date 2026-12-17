@@ -16,6 +16,7 @@ import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.OptionValue
 import org.anikodev.candywrapper.core.model.ServerInfo
+import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.model.UsageWindow
 import org.anikodev.candywrapper.core.model.answer
 import org.anikodev.candywrapper.core.sync.Commands
@@ -167,6 +168,38 @@ class ComposerTest {
         assertNull(p.actionablePlan())
         p.apply(snapshot("completed", "superseded"))
         assertNull(p.actionablePlan())
+    }
+
+    @Test
+    fun aHeldQueueResumesAndAUsageLimitSchedulesItsResume() {
+        assertEquals(json("""{"type":"queue.resume"}"""), JsonObject(shape(Commands.resumeQueue("t"))))
+        val p = ThreadProjection("t")
+        p.apply(json("""{"kind":"snapshot","snapshotSequence":3,"projection":{"thread":{"id":"t"},
+            "runs":[{"id":"r1","status":"interrupted"},{"id":"r2","status":"queued","queuePosition":1,"userMessageId":"m2","queueHeld":true}],
+            "messages":[{"id":"m2","role":"user","text":"next"}],"visibleTurnItems":[]}}"""))
+        assertTrue(p.queueHeld())
+        assertTrue(p.queued().single().held)
+        p.apply(json("""{"kind":"event","sequence":4,"event":{"type":"run.updated","threadId":"t","payload":{"id":"r2","status":"queued","queuePosition":1,"userMessageId":"m2","queueHeld":false}}}"""))
+        assertFalse(p.queueHeld())
+
+        // contracts OrchestrationV2LimitRecoveryUpdate; resetAt goes back verbatim.
+        assertEquals(json("""{"type":"thread.metadata.update","limitRecovery":{"runId":"r1","resetAt":"2026-12-17T18:00:00.000Z","autoResume":true}}"""),
+            JsonObject(shape(Commands.limitRecovery("t", "r1", "2026-12-17T18:00:00.000Z", true))))
+        fun shell(recovery: String) = json("""{"id":"t","projectId":"p","title":"x","status":"failed","lastErrorClass":"usage_limit",
+            "latestRunId":"r1","updatedAt":"2026-12-17T10:00:00Z","latestRunCompletedAt":"2026-12-17T10:00:00Z",
+            "usageLimitResetAt":"2026-12-17T18:00:00.000Z","limitRecovery":$recovery,"pendingRuntimeRequest":null}""")
+        val off = ThreadSummary.fromShell(shell("null"))!!.limit!!
+        assertTrue(off.canSchedule)
+        assertFalse(off.autoResume)
+        val on = ThreadSummary.fromShell(shell("""{"runId":"r1","resetAt":"2026-12-17T18:00:00.000Z","autoResume":true}"""))!!.limit!!
+        assertTrue(on.autoResume)
+        val before = java.time.Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
+        assertEquals("Resumes 18", on.description(before) { "18" })
+        assertEquals("Resets 18", off.description(before) { "18" })
+        assertEquals("Reset 18", off.description(before + 7 * 3_600_000L) { "18" })
+        // An older run's recovery does not count.
+        assertFalse(ThreadSummary.fromShell(shell("""{"runId":"r0","resetAt":"2026-12-17T18:00:00.000Z","autoResume":true}"""))!!.limit!!.autoResume)
+        assertNull(ThreadSummary.fromShell(shell("null").let { JsonObject(it + ("lastErrorClass" to JsonPrimitive("other"))) })!!.limit)
     }
 
     @Test

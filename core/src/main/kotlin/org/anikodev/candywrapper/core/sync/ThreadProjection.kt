@@ -14,7 +14,7 @@ import org.anikodev.candywrapper.core.store.QueuedRun
 import org.anikodev.candywrapper.core.store.ThreadMeta
 
 /** A message waiting behind the active run (protocol.md 8.6). */
-data class QueuedMessage(val runId: String, val position: Int, val text: String)
+data class QueuedMessage(val runId: String, val position: Int, val text: String, val held: Boolean = false)
 
 /** An approval or question waiting for the user, from its turn item (protocol.md 8.3). */
 data class PendingRequest(val row: TurnRow) {
@@ -116,7 +116,10 @@ class ThreadProjection(val threadId: String) {
     fun queued(): List<QueuedMessage> = queue.entries
         .filter { runs[it.key] == "queued" }
         .sortedBy { it.value.position }
-        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty()) }
+        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty(), q.held) }
+
+    /** Stop held the queue and nothing runs: `queue.resume` releases it (protocol.md 8.5). */
+    fun queueHeld(): Boolean = activeRunId() == null && queue.entries.any { runs[it.key] == "queued" && it.value.held }
 
     /** Approvals and questions still waiting, oldest first. A request the server cannot resume is left out. */
     fun pending(): List<PendingRequest> = local.values.filter { row ->
@@ -246,7 +249,7 @@ class ThreadProjection(val threadId: String) {
         runs[id] = status
         val position = o.long("queuePosition")
         val messageId = o.str("userMessageId")
-        if (status == "queued" && position != null && messageId != null) queue[id] = QueuedRun(position.toInt(), messageId) else queue.remove(id)
+        if (status == "queued" && position != null && messageId != null) queue[id] = QueuedRun(position.toInt(), messageId, o.bool("queueHeld") == true) else queue.remove(id)
     }
 
     /** Keeps user message text, which is where a queued run's text lives. */

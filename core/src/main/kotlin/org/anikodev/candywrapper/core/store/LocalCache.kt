@@ -55,7 +55,7 @@ data class ThreadMeta(
 )
 
 @Serializable
-data class QueuedRun(val position: Int, val messageId: String)
+data class QueuedRun(val position: Int, val messageId: String, val held: Boolean = false)
 
 /**
  * Local persistence. The app implements it with SQLite; every call may block, so callers run it

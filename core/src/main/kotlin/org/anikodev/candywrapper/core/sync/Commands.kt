@@ -143,6 +143,18 @@ object Commands {
 
     fun rename(threadId: String, title: String) = command("thread.metadata.update", threadId) { put("title", title.trim()) }
 
+    /**
+     * Turns the usage-limit auto-resume on or off (`thread.metadata.update` `limitRecovery`,
+     * contracts `OrchestrationV2LimitRecoveryUpdate`). [resetAt] goes back exactly as the shell sent it.
+     */
+    fun limitRecovery(threadId: String, runId: String, resetAt: String, autoResume: Boolean) = command("thread.metadata.update", threadId) {
+        put("limitRecovery", buildJsonObject {
+            put("runId", runId)
+            put("resetAt", resetAt)
+            put("autoResume", autoResume)
+        })
+    }
+
     fun archive(threadId: String) = command("thread.archive", threadId)
 
     fun unarchive(threadId: String) = command("thread.unarchive", threadId)

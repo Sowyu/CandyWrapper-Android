@@ -78,6 +78,8 @@ class ThreadSession internal constructor(
         val empty: Boolean = true,
         /** The proposed plan row that shows Implement and Refine, if any. */
         val actionablePlanId: String? = null,
+        /** Queued messages wait on a held queue with nothing running; Resume releases them. */
+        val queueHeld: Boolean = false,
     )
 
     val envId: String get() = environment.id
@@ -250,6 +252,7 @@ class ThreadSession internal constructor(
                 olderError = prev.olderError,
                 empty = rows.none { it.type == "user_message" },
                 actionablePlanId = projection.actionablePlan()?.id,
+                queueHeld = projection.queueHeld(),
             ).also { _state.value = it }
         }
     }
@@ -301,6 +304,8 @@ class ThreadSession internal constructor(
         val runId = synchronized(lock) { projection.interruptibleRunId() } ?: return
         environment.dispatch(Commands.interrupt(threadId, runId))
     }
+
+    suspend fun resumeQueue() = environment.dispatch(Commands.resumeQueue(threadId))
 
     suspend fun cancelQueued(runId: String) = environment.dispatch(Commands.cancelQueued(threadId, runId))
 
