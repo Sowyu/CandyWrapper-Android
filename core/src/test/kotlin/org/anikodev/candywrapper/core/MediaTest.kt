@@ -15,6 +15,9 @@ import org.anikodev.candywrapper.core.media.AssetUrls
 import org.anikodev.candywrapper.core.media.ChatAttachment
 import org.anikodev.candywrapper.core.media.ImageRef
 import org.anikodev.candywrapper.core.media.Media
+import org.anikodev.candywrapper.core.media.MediaItem
+import org.anikodev.candywrapper.core.media.MediaKind
+import org.anikodev.candywrapper.core.markdown.MdSpan
 import org.anikodev.candywrapper.core.model.TurnRow
 
 /** Images: message attachments, asset resources (contracts assets.ts), Markdown sources and tool output images. */
@@ -97,6 +100,63 @@ class MediaTest {
         now += 6 * 60_000
         assertEquals("/api/assets/x/2", urls.get(ref).relativeUrl)
         assertEquals(AssetUrl("/r", 5, 3, 2), AssetUrl.from(json("""{"relativeUrl":"/r","expiresAt":5,"imageDimensions":{"width":3,"height":2}}""")))
+    }
+
+    @Test
+    fun embedsPlayVideoAndAudioAndKeepEverythingElseAnImage() {
+        val video = Media.markdownEmbed("out/demo.MP4", "demo", "t")!!
+        assertEquals(MediaKind.VIDEO, video.kind)
+        assertEquals("video/mp4", video.mimeType)
+        assertEquals(json("""{"_tag":"media-file","threadId":"t","path":"out/demo.MP4"}"""), (video.ref as ImageRef.Asset).resource)
+        assertEquals("out/demo.MP4", video.copyText)
+        val audio = Media.markdownEmbed("https://x.dev/a/song%20one.m4a?sig=1", "", "t")!!
+        assertEquals(MediaKind.AUDIO, audio.kind)
+        assertEquals("audio/mp4", audio.mimeType)
+        assertEquals("song one.m4a", audio.name)
+        assertEquals(MediaKind.VIDEO, Media.markdownEmbed("data:video/webm;base64,AAAA", "", "t")!!.kind)
+        // No extension: T3 treats an embed as an image.
+        assertEquals(MediaItem(MediaKind.IMAGE, ImageRef.Direct("https://x.dev/render", "chart", "https://x.dev/render"), "image/*", "https://x.dev/render"),
+            Media.markdownEmbed("https://x.dev/render", "chart", "t"))
+        assertEquals(MediaKind.IMAGE, Media.markdownEmbed("/Users/a/shot.png", "", "t")!!.kind)
+        // An HTML file is not an embed; it stays an image source (and fails to decode) as in T3.
+        assertEquals(MediaKind.IMAGE, Media.markdownEmbed("page.html", "", "t")!!.kind)
+        for (blocked in listOf("javascript:alert(1)", "~/a.mp4", "#x")) assertNull(Media.markdownEmbed(blocked, "", "t"), blocked)
+        assertNull(Media.markdownEmbed("/a.mp4", "", null))
+        assertNull(Media.markdownImage("data:text/html,<b>x</b>", "", "t"))
+    }
+
+    @Test
+    fun linksToVideoAudioAndPagesBecomePlayers() {
+        assertEquals(MediaKind.VIDEO, Media.markdownLink("file:///Users/a/clip.mov", "clip", "t")!!.kind)
+        assertEquals(MediaKind.AUDIO, Media.markdownLink("voice.wav", "", "t")!!.kind)
+        // A relative page loads through `workspace-file`, so its folder's CSS and scripts load; an absolute one through `media-file`.
+        val page = Media.markdownLink("reports/index.html#top", "Report", "t")!!
+        assertEquals(MediaKind.HTML, page.kind)
+        assertEquals(json("""{"_tag":"workspace-file","threadId":"t","path":"reports/index.html"}"""), (page.ref as ImageRef.Asset).resource)
+        assertEquals(json("""{"_tag":"media-file","threadId":"t","path":"/tmp/out.htm"}"""), (Media.markdownLink("/tmp/out.htm", "", "t")!!.ref as ImageRef.Asset).resource)
+        val web = Media.markdownLink("https://x.dev/demo.html", "", null)!!
+        assertEquals(ImageRef.Direct("https://x.dev/demo.html", "demo.html", "https://x.dev/demo.html"), web.ref)
+        for (plain in listOf("https://x.dev", "https://x.dev/a.png", "src/Main.kt", "mailto:a@b", "data:video/mp4;base64,AA")) assertNull(Media.markdownLink(plain, "", "t"), plain)
+        val spans = listOf(MdSpan("see "), MdSpan("clip", link = "a.mp4"), MdSpan(" and "), MdSpan("again", link = "a.mp4"), MdSpan("site", link = "https://x.dev"))
+        assertEquals(listOf("media-file:t:a.mp4"), Media.linkedMedia(spans, "t").map { it.key })
+    }
+
+    @Test
+    fun attachmentsPlayByTypeOrByNameWhenTheTypeSaysNothing() {
+        fun kind(name: String, mime: String) = Media.attachmentKind(ChatAttachment("file", "id", name, mime, 10))
+        assertEquals(MediaKind.AUDIO, kind("Voice.m4a", "audio/mp4"))
+        assertEquals(MediaKind.VIDEO, kind("clip.bin", "video/quicktime"))
+        assertEquals(MediaKind.HTML, kind("page", "text/html; charset=utf-8"))
+        assertEquals(MediaKind.VIDEO, kind("clip.mp4", "application/octet-stream"))
+        assertEquals(MediaKind.AUDIO, kind("song.mp3", ""))
+        // A known type wins over the name, and a `.ts` file labelled as an MPEG stream is not a video.
+        assertNull(kind("notes.mp4", "application/pdf"))
+        assertNull(kind("main.ts", "video/mp2t"))
+        assertEquals(MediaKind.IMAGE, kind("a.png", "image/png"))
+        val voice = Media.attachmentMedia(ChatAttachment("file", "att-9", "Voice.m4a", "audio/mp4", 10))!!
+        assertEquals(json("""{"_tag":"attachment","attachmentId":"att-9","fileName":"Voice.m4a","mimeType":"audio/mp4","disposition":"inline"}"""), (voice.ref as ImageRef.Asset).resource)
+        assertNull(Media.attachmentMedia(ChatAttachment("image", "i", "a.png", "image/png", 1)))
+        assertEquals("video/mp4", Media.attachmentMedia(ChatAttachment("file", "v", "clip.mp4", "application/octet-stream", 1))!!.mimeType)
     }
 
     @Test
