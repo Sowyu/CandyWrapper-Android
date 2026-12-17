@@ -678,9 +678,9 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
         LazyColumn(
             // Rows fade out just above the composer instead of being cut at its edge; the last 8 dp
             // of the fade sits under the composer's rounded top.
-            // Rows blur progressively from below the agents pill, which floats over sharp rows, down into the
-            // composer (the user on the phone, 2026-12-17), and fade under the header.
-            Modifier.fillMaxSize().bottomBlur(start = composerTop + 6.dp, end = (composerTop - 24.dp).coerceAtLeast(0.dp), top = 24.dp),
+            // Rows fade from below the agents pill, which floats over sharp rows, into the composer, and fade under
+            // the header. ponytail: a fade, the RenderEffect blur chain drew nothing on a phone; retry a blur only with a device to check it on
+            Modifier.fillMaxSize().bottomFade(30.dp, lift = (composerTop - 24.dp).coerceAtLeast(0.dp), top = 24.dp),
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 16.dp + bottomInset),
