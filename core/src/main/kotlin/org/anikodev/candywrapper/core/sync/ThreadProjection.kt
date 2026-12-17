@@ -11,6 +11,11 @@ import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.TurnRow
 import org.anikodev.candywrapper.core.store.CachedThread
 import org.anikodev.candywrapper.core.store.QueuedRun
+import org.anikodev.candywrapper.core.store.RunTurn
+import org.anikodev.candywrapper.core.model.RootTurnStatus
+import org.anikodev.candywrapper.core.model.SubagentRecord
+import org.anikodev.candywrapper.core.model.ThreadLineage
+import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.store.ThreadMeta
 
 /** A message waiting behind the active run (protocol.md 8.6). */
@@ -48,6 +53,15 @@ class ThreadProjection(val threadId: String) {
         private set
     var meta = ThreadMeta()
         private set
+    var lineage: ThreadLineage? = null
+        private set
+    /** A provider-native subagent thread's runless root turn, null until it arrives. */
+    var rootTurn: RootTurnStatus? = null
+        private set
+
+    /** Subagent records by id, in the order they first appeared (protocol.md 7.7 `subagents`, `subagent.updated`). */
+    private val subagents = LinkedHashMap<String, SubagentRecord>()
+    private val runTurns = HashMap<String, RunTurn>()
 
     /** Fork-source and synthetic rows, in server order before the local ones. */
     private val inherited = ArrayList<TurnRow>()
@@ -80,6 +94,10 @@ class ThreadProjection(val threadId: String) {
         messages.clear(); messages.putAll(cached.queuedText)
         requests.clear(); requests.putAll(cached.requests)
         checkpoints.clear(); checkpoints.putAll(cached.checkpoints)
+        subagents.clear(); for (r in cached.subagents) subagents[r.id] = r
+        runTurns.clear(); runTurns.putAll(cached.runTurns)
+        lineage = cached.lineage
+        rootTurn = cached.rootTurn
         inherited.clear(); local.clear(); localKeys.clear()
         for (row in cached.rows) if (row.visibility == "local") putLocal(row) else inherited += row
         rowsVersion++
@@ -89,7 +107,23 @@ class ThreadProjection(val threadId: String) {
         sequence, title, inherited + local.values, LinkedHashMap(runs), hasMoreHistory, historyCursor, meta,
         HashMap(queue), queue.values.mapNotNull { q -> messages[q.messageId]?.let { q.messageId to it } }.toMap(),
         requests.filterValues { it == "pending" || it == NOT_RESUMABLE }, HashMap(checkpoints),
+        subagents.values.toList(), lineage, HashMap(runTurns), rootTurn,
     )
+
+    /** Subagent records in creation order. */
+    fun subagents(): List<SubagentRecord> = subagents.values.toList()
+
+    /**
+     * The runs of the latest turn, whose finished subagents stay in the strip: the newest run that started
+     * and every started run sharing its work start. A wake run for a finished subagent carries the turn's
+     * start as `workStartedAt` (CandyWrapper `SubagentStrip.latestTurn`), so it does not end the turn.
+     */
+    fun latestTurn(): Set<String> {
+        val started = runTurns.filterValues { it.started }
+        val newest = (started.maxByOrNull { it.value.ordinal } ?: runTurns.maxByOrNull { it.value.ordinal }) ?: return emptySet()
+        if (newest.value.workStart <= 0) return setOf(newest.key)
+        return started.filterValues { it.workStart == newest.value.workStart }.keys + newest.key
+    }
 
     /** A new subscription is not live until its `synchronized` marker. */
     fun resetLive() { live = false }
@@ -165,8 +199,11 @@ class ThreadProjection(val threadId: String) {
         historyCursor = item.str("historyCursor")
         val projection = item.obj("projection") ?: return
         projection.obj("thread")?.let(::thread)
-        runs.clear(); queue.clear(); messages.clear(); requests.clear(); checkpoints.clear()
+        runs.clear(); queue.clear(); messages.clear(); requests.clear(); checkpoints.clear(); subagents.clear(); runTurns.clear()
+        rootTurn = null
         projection.arr("runs")?.forEach { (it as? JsonObject)?.let(::run) }
+        projection.arr("subagents")?.forEach { (it as? JsonObject)?.let(::subagent) }
+        projection.arr("nodes")?.forEach { (it as? JsonObject)?.let(::node) }
         projection.arr("messages")?.forEach { (it as? JsonObject)?.let(::message) }
         projection.arr("runtimeRequests")?.forEach { (it as? JsonObject)?.let(::request) }
         projection.arr("checkpoints")?.forEach { (it as? JsonObject)?.let(::checkpoint) }
@@ -201,6 +238,8 @@ class ThreadProjection(val threadId: String) {
             type == "message.updated" -> if (message(payload)) Change.META else Change.NONE
             type == "runtime-request.updated" -> if (request(payload)) Change.META else Change.NONE
             type == "checkpoint.captured" -> { checkpoint(payload); Change.NONE }
+            type == "subagent.updated" -> if (subagent(payload)) Change.META else Change.NONE
+            type == "node.updated" -> if (node(payload)) Change.META else Change.NONE
             type == "thread.deleted" -> { deleted = true; Change.ROWS }
             type.startsWith("thread.") -> {
                 val before = meta
@@ -214,6 +253,7 @@ class ThreadProjection(val threadId: String) {
 
     private fun thread(o: JsonObject) {
         o.str("title")?.let { title = it }
+        lineage = ThreadLineage.from(o, lineage)
         meta = ThreadMeta(
             providerInstanceId = o.str("providerInstanceId") ?: meta.providerInstanceId,
             model = ModelSelection.from(o.obj("modelSelection")) ?: meta.model,
@@ -227,6 +267,9 @@ class ThreadProjection(val threadId: String) {
         val id = o.str("id") ?: return
         val status = o.str("status") ?: ""
         runs[id] = status
+        val startedAt = ThreadSummary.time(o.str("startedAt"))
+        val work = ThreadSummary.time(o.str("workStartedAt")).takeIf { it > 0 } ?: startedAt.takeIf { it > 0 } ?: ThreadSummary.time(o.str("requestedAt"))
+        runTurns[id] = RunTurn(o.long("ordinal") ?: runTurns[id]?.ordinal ?: runTurns.size.toLong(), work, startedAt > 0)
         val position = o.long("queuePosition")
         val messageId = o.str("userMessageId")
         if (status == "queued" && position != null && messageId != null) queue[id] = QueuedRun(position.toInt(), messageId) else queue.remove(id)
@@ -245,6 +288,21 @@ class ThreadProjection(val threadId: String) {
         val status = o.str("status") ?: return false
         val value = if (status == "pending" && o.obj("responseCapability")?.str("type") == "not_resumable") NOT_RESUMABLE else status
         return requests.put(id, value) != value
+    }
+
+    private fun subagent(o: JsonObject): Boolean {
+        val record = SubagentRecord.from(o) ?: return false
+        if (o.str("threadId") != null && o.str("threadId") != threadId) return false
+        return subagents.put(record.id, record) != record
+    }
+
+    /** Keeps the newest runless root turn, the status a provider-native subagent thread shows (`deriveProviderSubagentStatus`). */
+    private fun node(o: JsonObject): Boolean {
+        if (o.str("kind") != "root_turn" || o.str("runId") != null) return false
+        val next = RootTurnStatus(o.str("status") ?: return false, ThreadSummary.time(o.str("startedAt")), ThreadSummary.time(o.str("completedAt")))
+        if (next == rootTurn) return false
+        rootTurn = next
+        return true
     }
 
     private fun checkpoint(o: JsonObject) {

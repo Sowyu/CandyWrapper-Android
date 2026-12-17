@@ -332,7 +332,7 @@ class SidebarLogicTest {
     @Test
     fun aHiddenSubagentThreadDoesNotReorderProjects() {
         val subagent = shell("sub", """"lineage":{"relationshipToParent":"subagent"},"latestUserMessageAt":"2026-03-09T10:10:00.000Z"""", project = "older")
-        assertNull(subagent)
+        assertEquals(false, subagent?.listed)
         val groups = ProjectGrouping.build(listOf(project("local", "older", "A older project"), project("local", "newer", "Z newer project")))
         val threads = listOf(t("1", """"latestUserMessageAt":"2026-03-09T10:01:00.000Z"""", project = "older"),
             t("2", """"latestUserMessageAt":"2026-03-09T10:05:00.000Z"""", project = "newer"))

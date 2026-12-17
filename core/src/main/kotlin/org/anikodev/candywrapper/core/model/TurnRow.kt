@@ -14,7 +14,7 @@ import org.anikodev.candywrapper.core.json.str
 import org.anikodev.candywrapper.core.media.ChatAttachment
 
 /** How the thread view draws a row. Every tool type folds into [TOOL]. */
-enum class RowKind { USER, ASSISTANT, REASONING, PLAN, TOOL, NOTICE, ERROR }
+enum class RowKind { USER, ASSISTANT, REASONING, PLAN, TOOL, SUBAGENT, NOTICE, ERROR }
 
 /**
  * One timeline row, reduced from a wire turn item (protocol.md 7.5) to what the read-only view
@@ -57,6 +57,12 @@ data class TurnRow(
     val viewedImagePath: String? = null,
     /** A page T3's `html_render` published. */
     val htmlPage: HtmlPage? = null,
+    /** A subagent row's child thread, which its card opens. */
+    val childThreadId: String? = null,
+    /** A subagent row's provider driver, for its glyph. */
+    val driver: String? = null,
+    /** A subagent row's record id (`subagentId`), which joins it to the projection's record. */
+    val subagentId: String? = null,
 ) {
     val kind: RowKind
         get() = when (type) {
@@ -65,6 +71,7 @@ data class TurnRow(
             "reasoning" -> RowKind.REASONING
             "proposed_plan", "todo_list" -> RowKind.PLAN
             "error" -> RowKind.ERROR
+            "subagent" -> RowKind.SUBAGENT
             "run_interrupt_request", "run_interrupt_result", "system_notice", "compaction", "handoff", "fork",
             "thread_created", "notification", "checkpoint" -> RowKind.NOTICE
             else -> RowKind.TOOL
@@ -141,6 +148,9 @@ data class TurnRow(
                 "subagent" -> {
                     detail = o.str("prompt")
                     body = o.str("result") ?: o.str("progress")
+                    // The card's title: the item's title, else the prompt (`projectedSubagentsToRuntime`).
+                    if (title == null) o.str("prompt")?.takeIf { it.isNotBlank() }?.let { p -> label = Subagents.displayTitle(if (p.length > 80) p.take(77) + "..." else p).lineSequence().first() }
+                    else label = Subagents.displayTitle(title)
                 }
                 "secret_request" -> detail = o.str("label")
             }
@@ -166,6 +176,9 @@ data class TurnRow(
                 attachments = ChatAttachment.list(o),
                 viewedImagePath = o.str("viewedImagePath"),
                 htmlPage = if (type == "dynamic_tool") HtmlPage.fromItem(o) else null,
+                childThreadId = if (type == "subagent") o.str("childThreadId") else null,
+                driver = if (type == "subagent") o.str("driver") else null,
+                subagentId = if (type == "subagent") o.str("subagentId") else null,
             )
         }
 

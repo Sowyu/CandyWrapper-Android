@@ -4,6 +4,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.Serializable
 import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.ProjectSummary
+import org.anikodev.candywrapper.core.model.RootTurnStatus
+import org.anikodev.candywrapper.core.model.SubagentRecord
+import org.anikodev.candywrapper.core.model.ThreadLineage
 import org.anikodev.candywrapper.core.model.SavedEnvironment
 import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.model.TurnRow
@@ -40,6 +43,13 @@ data class CachedThread(
     val requests: Map<String, String> = emptyMap(),
     /** Checkpoint id to its app run ordinal, the unit of `getTurnDiff`. */
     val checkpoints: Map<String, Int> = emptyMap(),
+    /** The projection's subagent records, in creation order. */
+    val subagents: List<SubagentRecord> = emptyList(),
+    val lineage: ThreadLineage? = null,
+    /** Each run's ordinal and work start, for the latest turn's runs. */
+    val runTurns: Map<String, RunTurn> = emptyMap(),
+    /** A provider-native subagent thread's root turn. */
+    val rootTurn: RootTurnStatus? = null,
 )
 
 /** The thread's current settings, from `projection.thread` and every `thread.*` event. */
@@ -51,6 +61,10 @@ data class ThreadMeta(
     val interactionMode: String = "default",
     val projectId: String? = null,
 )
+
+/** A run's `ordinal`, its work start (`workStartedAt ?: startedAt ?: requestedAt`, epoch ms) and whether it started. */
+@Serializable
+data class RunTurn(val ordinal: Long, val workStart: Long, val started: Boolean)
 
 @Serializable
 data class QueuedRun(val position: Int, val messageId: String)
