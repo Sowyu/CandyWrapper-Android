@@ -33,6 +33,12 @@ data class SubagentRecord(
     /** `result` and `progress` as one plain line each ([Subagents.plainDetail]), read once here, off the main thread. */
     val result: String? = null,
     val progress: String? = null,
+    /**
+     * Its row offers Stop while live (`resolveSubagentStopTarget`, client-runtime threadSubagents.ts:194-239): an
+     * app-owned task with a child thread, or a Claude-native task the provider can name. Workflow members stop as a
+     * workflow, which this app does not offer.
+     */
+    val stoppable: Boolean = false,
 ) {
     /** The row's muted text after the title: a settled subagent's result first, a live one's progress first (`V2LifecycleRow`). */
     val detail: String? get() = if (Subagents.isWorkActive(status) || status == "idle") progress ?: result else result ?: progress
@@ -45,12 +51,18 @@ data class SubagentRecord(
             val raw = o.str("status") ?: return null
             val prompt = o.str("prompt").orEmpty()
             val fallback = if (prompt.length > 80) prompt.take(77) + "..." else prompt
+            val origin = o.str("origin") ?: "provider_native"
+            val native = o.obj("nativeTaskRef")
+            val stoppable = o["workflow"] == null && when (origin) {
+                "app_owned" -> o.str("childThreadId") != null
+                else -> o.str("driver") == "claudeAgent" && o.str("runId") != null && native?.str("strength") == "strong" && native.str("nativeId") != null
+            }
             val ran = listOfNotNull(o.str("executedModel"), o.obj("modelSelection")?.str("model")).firstOrNull { it.isNotEmpty() }
             return SubagentRecord(
                 id = id,
                 childThreadId = o.str("childThreadId"),
                 runId = o.str("runId"),
-                origin = o.str("origin") ?: "provider_native",
+                origin = origin,
                 driver = o.str("driver").orEmpty(),
                 providerInstanceId = o.str("providerInstanceId").orEmpty(),
                 title = o.str("title") ?: fallback,
@@ -62,6 +74,7 @@ data class SubagentRecord(
                     ?.firstOrNull { it.id in Subagents.EFFORT_OPTIONS }?.text?.takeIf { it.isNotEmpty() },
                 result = o.str("result")?.let(Subagents::plainDetail),
                 progress = o.str("progress")?.let(Subagents::plainDetail),
+                stoppable = stoppable,
             )
         }
     }
@@ -117,10 +130,15 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
         val startedAt: Long,
         val completedAt: Long,
         val effort: String? = null,
+        /** Stop shows on the row: it runs and T3 has a way to stop it alone ([SubagentRecord.stoppable]). */
+        val stoppable: Boolean = false,
     ) {
         val finished: Boolean get() = status == Status.DONE || status == Status.FAILED
         val label: String get() = "Subagent $number"
     }
+
+    /** The pill's "live/total": rows still working over every row shown. */
+    val pillCount: String get() = "$activeCount/${rows.size}"
 
     /** It shows only while a subagent still works or waits. */
     val visible: Boolean get() = activeCount > 0
@@ -191,6 +209,7 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
                 val row = Row(
                     record.id, index + 1, record.childThreadId, Subagents.displayTitle(child?.title ?: record.title), status,
                     record.driver, record.providerInstanceId, record.model, agent.startedAt, agent.completedAt, record.effort,
+                    stoppable = agent.live && record.stoppable,
                 )
                 if (agent.live) active += row else if (record.runId != null && record.runId in latestTurn) finished += row
             }

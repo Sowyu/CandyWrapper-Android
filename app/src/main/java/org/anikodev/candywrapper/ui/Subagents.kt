@@ -1,6 +1,14 @@
 package org.anikodev.candywrapper.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,9 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,71 +156,104 @@ private fun StatusMark(status: String) {
 }
 
 /**
- * The line over the composer while subagents run (T3's background work banner at 6316: the dashed circle,
- * "Waiting on 3 subagents", their titles muted, then Details and Stop). Details lists them under it, each a
- * subagent line with its provider, model and effort; a tap opens its thread. Stop interrupts the parent's run,
- * which stops its subagents. Redesign draws none of this: [SubagentWaitingPill] under the composer takes its place.
+ * The pill centred over the composer while the thread has subagents, as in T3's phone app: the people glyph and
+ * "live/total" ("2/3"). A tap opens [AgentsSheet]. Redesign floats it frosted like the pills under the composer;
+ * T3 classic draws it on the card with a hairline.
  */
 @Composable
-fun SubagentStripView(
+fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
+    val c = Candy.colors
+    val shape = RoundedCornerShape(50)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(
+        Modifier.height(Pill.height).let { if (c.redesign) it.floating(shape) else it.clip(shape).background(c.card).border(1.dp, c.border, shape) }
+            .clickable(source, null, role = Role.Button, onClickLabel = "Show agents", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "${strip.activeCount} of ${strip.rows.size} agents working" }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Users, if (pressed) c.foreground else c.mutedForeground, 14.dp)
+        Txt(strip.pillCount, CandyType.xsMedium.merge(Tabular), if (pressed) c.foreground else c.secondaryLabel, maxLines = 1)
+    }
+}
+
+/**
+ * The Agents sheet (T3's phone `ThreadAgentsScreen` as a sheet): X and "Agents" on top, then a row per subagent split by
+ * hairlines. A row reads status dot, title, "· Working" and the time on its first line, the provider glyph and
+ * "Claude · Opus 5.5 · Medium" on its second; a tap opens the child thread, and a running row that T3 can stop alone
+ * ([SubagentStrip.Row.stoppable]) carries a round red stop button. [stopping] holds rows whose stop is in flight.
+ */
+@Composable
+fun BoxScope.AgentsSheet(
     strip: SubagentStrip,
     /** The model's name as the picker shows it, from the provider instance and slug. */
     modelName: (instanceId: String, slug: String) -> String?,
     onOpen: (String) -> Unit,
-    onStop: (() -> Unit)?,
-    startOpen: Boolean = false,
+    onStop: ((SubagentStrip.Row) -> Unit)?,
+    stopping: Set<String> = emptySet(),
+    onDismiss: () -> Unit,
 ) {
     val c = Candy.colors
-    if (c.redesign) return
-    var open by remember { mutableStateOf(startOpen) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.CircleDashed, c.mutedForeground, 16.dp)
-            val live = strip.rows.filter { !it.finished }
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt(strip.summary(), CandyType.sm, c.secondaryLabel, maxLines = 1)
-                Txt(live.joinToString(", ") { it.title }, CandyType.sm, c.mutedForeground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-            }
-            BannerAction(if (open) "Hide" else "Details") { open = !open }
-            if (onStop != null) BannerAction("Stop", onStop)
+    Sheet(onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(Icons.X, "Close", tint = c.foreground, onClick = onDismiss)
+            Txt("Agents", CandyType.lg, c.foreground, maxLines = 1, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
         }
-        if (open) for (r in strip.rows) {
-            val model = r.model?.let { slug -> modelName(r.providerInstanceId, slug)?.removePrefix("Claude ") ?: Subagents.cardModelName(slug) }
-            SubagentLine(
-                title = r.title,
-                detail = listOfNotNull(Subagents.providerName(r.driver), model, r.effort?.let(Subagents::effortLabel)).joinToString(" · ").ifEmpty { null },
-                status = stripRaw(r.status), startedAt = r.startedAt, completedAt = r.completedAt, driver = r.driver,
-                open = r.childThreadId?.let { id -> { onOpen(id) } }, needsInput = r.status == SubagentStrip.Status.NEEDS_INPUT, redOnFailure = false,
-            )
+        for ((i, r) in strip.rows.withIndex()) {
+            if (i > 0) Divider(Modifier.padding(start = 16.dp))
+            AgentRow(r, modelName, onOpen, onStop?.takeIf { r.stoppable }, r.id in stopping)
         }
     }
 }
 
-/** Details and Stop: `text-sm` in the foreground, 32dp tall for the thumb. */
 @Composable
-private fun BannerAction(label: String, onClick: () -> Unit) {
-    Txt(
-        label, CandyType.sm, Candy.colors.foreground, maxLines = 1,
-        modifier = Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-    )
-}
-
-/**
- * Redesign's quiet indicator under the composer for running subagents (the Mac's `DitherWaitingView`): the dot
- * grid and "Waiting on 3 subagents". A tap opens its menu: the full title, each subagent (Show for a lone one),
- * then Stop.
- */
-@Composable
-fun SubagentWaitingPill(strip: SubagentStrip, onOpen: (String) -> Unit, onStop: (() -> Unit)?) {
-    val live = strip.rows.filter { !it.finished }
-    WaitingPill(strip.shortTitle()) { open, close ->
-        Menu(open, close, side = MenuSide.ABOVE, alignEnd = true, minWidth = 220.dp) {
-            MenuLabel(strip.summary())
-            for (r in live) r.childThreadId?.let { id ->
-                MenuItem(if (live.size == 1) "Show subagent" else r.title, providerIcon(r.driver.ifEmpty { null }).first) { close(); onOpen(id) }
+private fun AgentRow(r: SubagentStrip.Row, modelName: (String, String) -> String?, onOpen: (String) -> Unit, onStop: ((SubagentStrip.Row) -> Unit)?, stopping: Boolean) {
+    val c = Candy.colors
+    val (word, tone) = when (r.status) {
+        SubagentStrip.Status.RUNNING -> "Working" to c.infoForeground
+        SubagentStrip.Status.WAITING -> "Waiting" to c.mutedForeground
+        SubagentStrip.Status.NEEDS_INPUT -> "Needs input" to c.warningForeground
+        SubagentStrip.Status.DONE -> "Done" to c.mutedForeground
+        SubagentStrip.Status.FAILED -> "Failed" to c.errorForeground
+    }
+    val dot = when (r.status) {
+        SubagentStrip.Status.RUNNING -> c.info
+        SubagentStrip.Status.WAITING -> c.mutedForeground
+        SubagentStrip.Status.NEEDS_INPUT -> c.warning
+        SubagentStrip.Status.DONE -> c.success
+        SubagentStrip.Status.FAILED -> c.error
+    }
+    val model = r.model?.let { slug -> modelName(r.providerInstanceId, slug)?.removePrefix("Claude ") ?: Subagents.cardModelName(slug) }
+    val line = listOfNotNull(Subagents.providerName(r.driver), model, r.effort?.let(Subagents::effortLabel)).joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .let { m -> r.childThreadId?.let { id -> m.clickable(role = Role.Button, onClickLabel = "Open agent") { onOpen(id) } } ?: m }
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+                Txt(r.title, CandyType.smMedium, c.foreground, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Txt("· $word", CandyType.sm, tone, maxLines = 1)
+                SubagentElapsed(stripRaw(r.status), r.startedAt, r.completedAt)
+                if (r.childThreadId != null) Icon(Icons.ChevronRight, c.mutedForeground, 14.dp)
             }
-            if (onStop != null) MenuItem("Stop", Icons.Square) { close(); onStop() }
+            if (line.isNotEmpty()) Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val (glyph, tint) = providerIcon(r.driver.ifEmpty { null })
+                Icon(glyph, if (c.redesign) c.iconMuted else tint, 12.dp)
+                Txt(line, CandyType.xs, c.mutedForeground, maxLines = 1)
+            }
+        }
+        if (onStop != null) {
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(c.error.copy(alpha = if (c.dark) 0.18f else 0.12f))
+                    .clickable(enabled = !stopping, role = Role.Button, onClickLabel = "Stop ${r.title}") { onStop(r) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Square, if (stopping) c.mutedForeground else c.errorForeground, 12.dp, description = "Stop") }
         }
     }
 }

@@ -149,6 +149,7 @@ object TablerIcons {
         "mic" -> arrayOf("SM9 5a3 3 0 0 1 3 -3a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3a3 3 0 0 1 -3 -3l0 -5", "SM5 10a7 7 0 0 0 14 0", "SM8 21l8 0", "SM12 17l0 4") // microphone
         "gitPullRequest" -> arrayOf("SM4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "SM4 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "SM16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "SM6 8l0 8", "SM11 6h5a2 2 0 0 1 2 2v8", "SM14 9l-3 -3l3 -3") // git-pull-request
         "circleStop" -> arrayOf("SM3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "SM9 10a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4") // circle-stop
+        "users" -> arrayOf("SM5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0", "SM3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2", "SM16 3.13a4 4 0 0 1 0 7.75", "SM21 21v-2a4 4 0 0 0 -3 -3.85") // users
         "music" -> arrayOf("SM3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0", "SM13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0", "SM9 17v-13h10v13", "SM9 8h10") // music
         "code" -> arrayOf("SM7 8l-4 4l4 4", "SM17 8l4 4l-4 4", "SM14 4l-4 16") // code
         else -> null

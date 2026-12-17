@@ -152,6 +152,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
 
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var agentsOpen by remember { mutableStateOf(false) }
+    var stoppingAgents by remember { mutableStateOf(emptySet<String>()) }
     var draft by rememberSaveable(threadId) { mutableStateOf("") }
     val files = remember(threadId) { mutableStateListOf<PickedFile>() }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -414,13 +416,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 )
                 return@ThreadView
             }
-            if (strip.visible && !stashOpen) {
-                SubagentStripView(
-                    strip,
-                    modelName = { id, slug -> server.provider(id)?.model(slug)?.name },
-                    onOpen = openChild,
-                    onStop = if (live && state.stoppableRunId != null) ({ act("Stopping") { thread.stop() } }) else null,
-                )
+            if (strip.rows.isNotEmpty() && !stashOpen) {
+                Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip) { agentsOpen = true } }
             }
             // Stash rides at the top of the stack; a request or the queue sits right on the composer (CandyWrapper f8ddfbf5).
             if (stashOpen && pending == null) {
@@ -482,7 +479,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     pending != null -> APPROVAL_LOCK
                     else -> null
                 },
-                trayAbove = pending != null || state.queued.isNotEmpty() || stashOpen || strip.visible,
+                trayAbove = pending != null || state.queued.isNotEmpty() || stashOpen,
                 editingQueued = editingRun != null,
                 steerByDefault = steerFollowUps,
                 onStash = ::stashDraft,
@@ -495,9 +492,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 onScanWorkspace = session::refreshWorkspace,
                 footer = {
                     val env by session.env.collectAsStateWithLifecycle()
-                    if (strip.visible && !stashOpen) {
-                        SubagentWaitingPill(strip, openChild, if (live && state.stoppableRunId != null) ({ act("Stopping") { thread.stop() } }) else null)
-                    } else if (summary?.pill == StatusPill.WAITING) {
+                    // With subagents the pill over the composer leads to them; this one is for other background work.
+                    if (!strip.visible && summary?.pill == StatusPill.WAITING) {
                         WaitingPill("Waiting") { open, close ->
                             Menu(open, close, side = MenuSide.ABOVE, alignEnd = true, minWidth = 220.dp) {
                                 MenuLabel("Waiting on background work")
@@ -507,6 +503,29 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     }
                     DeviceRow(env.label, live)
                 },
+            )
+        }
+        if (agentsOpen && strip.rows.isNotEmpty()) {
+            AgentsSheet(
+                strip,
+                modelName = { id, slug -> server.provider(id)?.model(slug)?.name },
+                onOpen = { id -> agentsOpen = false; openChild(id) },
+                onStop = if (live) ({ r ->
+                    stoppingAgents += r.id
+                    scope.launch {
+                        try {
+                            thread.stopSubagent(r.id, r.childThreadId?.let { shell.subagentsOn(envId)[it]?.activeRunId })
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = "Could not stop agent: " + EnvironmentSession.describe(e)
+                        } finally {
+                            stoppingAgents -= r.id
+                        }
+                    }
+                }) else null,
+                stopping = stoppingAgents,
+                onDismiss = { agentsOpen = false },
             )
         }
         if (renaming) {

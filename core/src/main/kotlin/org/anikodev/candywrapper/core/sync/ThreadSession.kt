@@ -340,6 +340,16 @@ class ThreadSession internal constructor(
         environment.dispatch(Commands.interrupt(threadId, runId))
     }
 
+    /** Stops one subagent of this thread; [childRunId] is its child thread's `activeRunId` from the shell. */
+    suspend fun stopSubagent(subagentId: String, childRunId: String?) {
+        val record = synchronized(lock) { projection.subagents().firstOrNull { it.id == subagentId } } ?: return
+        var failure: Throwable? = null
+        for ((command, counts) in Commands.stopSubagentSteps(threadId, record, childRunId)) {
+            try { environment.dispatch(command) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (counts) failure = e }
+        }
+        failure?.let { throw it }
+    }
+
     suspend fun resumeQueue() = environment.dispatch(Commands.resumeQueue(threadId))
 
     suspend fun cancelQueued(runId: String) = environment.dispatch(Commands.cancelQueued(threadId, runId))
