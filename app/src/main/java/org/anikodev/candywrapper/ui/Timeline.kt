@@ -24,6 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.anikodev.candywrapper.core.model.SubagentRecord
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +64,13 @@ class TimelineHost(
     private val loadItem: suspend (String) -> ItemDetail,
     val expanded: MutableMap<String, Boolean>,
     val details: MutableMap<String, ItemDetail>,
+    /** Opens a subagent's child thread by id. */
+    val openThread: (threadId: String) -> Unit = {},
     val openDiff: (checkpointId: String, title: String) -> Unit,
 ) {
+    /** The thread's subagent records by id, so a card follows its record's live status and times. */
+    var subagents: Map<String, SubagentRecord> by mutableStateOf(emptyMap())
+
     fun isOpen(key: String) = expanded[key] == true
 
     suspend fun load(itemId: String): ItemDetail = loadItem(itemId)
@@ -70,7 +78,7 @@ class TimelineHost(
 
     companion object {
         /** Fetches a row's full item through `orchestration.getTurnItem` and reads it off the main thread. */
-        fun forThread(thread: ThreadSession, expanded: MutableMap<String, Boolean>, details: MutableMap<String, ItemDetail>, openDiff: (String, String) -> Unit) =
+        fun forThread(thread: ThreadSession, expanded: MutableMap<String, Boolean>, details: MutableMap<String, ItemDetail>, openDiff: (String, String) -> Unit, openThread: (String) -> Unit = {}) =
             TimelineHost({ id ->
                 try {
                     val item = thread.fullItem(id)
@@ -80,13 +88,14 @@ class TimelineHost(
                 } catch (e: Exception) {
                     ItemDetail("Could not load the output: ${e.message ?: "network error"}.", null)
                 }
-            }, expanded, details, openDiff)
+            }, expanded, details, openThread, openDiff)
     }
 }
 
 /** Space above a row, by kind: T3 spaces messages apart and packs work-log lines together. */
 fun rowGap(item: org.anikodev.candywrapper.core.sync.TimelineItem): Int = when (item) {
     is ToolGroup -> 2
+    is org.anikodev.candywrapper.core.sync.SubagentGroup -> 2
     is TimelineRow -> when {
         item.row.type == "checkpoint" -> 12
         item.kind == RowKind.USER -> 24

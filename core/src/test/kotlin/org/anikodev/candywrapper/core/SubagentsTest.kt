@@ -80,6 +80,7 @@ class SubagentsTest {
         assertEquals(listOf(SubagentStrip.Status.WAITING, SubagentStrip.Status.NEEDS_INPUT), strip.rows.map { it.status })
         assertTrue(strip.parentWaiting)
         assertEquals("Waiting on 2 Claude subagents", strip.description { _, _ -> "Claude" })
+        assertEquals("Waiting on 2 subagents", strip.summary())
         val running = SubagentStrip.make(records.take(1), emptyMap(), setOf("run-2"), shell("parent"))
         assertEquals("1 claudeAgent subagent running", running.description { _, _ -> null })
         // A settled record whose child thread runs again follows that run.

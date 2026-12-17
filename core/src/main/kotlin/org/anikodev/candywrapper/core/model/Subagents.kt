@@ -112,8 +112,15 @@ data class SubagentStrip(val rows: List<Row> = emptyList(), val activeCount: Int
     /** It shows only while a subagent still works or waits. */
     val visible: Boolean get() = activeCount > 0
 
+    /** T3's line over the composer: "Waiting on 3 subagents", or "3 subagents running" while the thread works itself. */
+    fun summary(): String {
+        val n = rows.count { !it.finished }
+        val noun = if (n == 1) "subagent" else "subagents"
+        return if (parentWaiting) "Waiting on $n $noun" else "$n $noun running"
+    }
+
     /**
-     * "Waiting on 2 Claude subagents" while the thread waits on them, else "1 Codex subagent running".
+     * The Mac's Redesign wording, by provider: "Waiting on 2 Claude subagents" while the thread waits on them, else "1 Codex subagent running".
      * [providerName] names an instance as the model picker does; unknown ones fall back to the driver, then "other".
      */
     fun description(providerName: (instanceId: String, driver: String) -> String?): String {
