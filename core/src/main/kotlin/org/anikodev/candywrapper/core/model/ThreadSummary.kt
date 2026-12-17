@@ -53,6 +53,8 @@ data class ThreadSummary(
     val subagentOf: String? = null,
     /** `runningSubagentCount`: subagents still working under this thread, for the card's badge. */
     val runningSubagents: Int = 0,
+    /** `latestRunCompletedAt` while waiting, for the sidebar's "Waiting 16s" (mobile thread-list-items `timerStartedAt`). */
+    val waitingSince: Long = 0,
 ) {
     /**
      * client-runtime `isThreadWorking`: busy without the user, so the Working shelf takes it. A run
@@ -166,6 +168,7 @@ data class ThreadSummary(
                 sendTime = maxOf(createdAt, authored),
                 subagentOf = subagentOf,
                 runningSubagents = o.long("runningSubagentCount")?.toInt() ?: 0,
+                waitingSince = if (pill == StatusPill.WAITING) completed else 0,
             )
         }
 

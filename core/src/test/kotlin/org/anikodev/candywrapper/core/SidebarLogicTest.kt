@@ -55,6 +55,15 @@ class SidebarLogicTest {
     }
 
     @Test
+    fun waitingTimesFromTheRunsEnd() {
+        // Mobile ThreadRowStatus: "Waiting 16s" counts from latestRun.completedAt; other states carry no waiting time.
+        val waiting = t("a", """"latestRunId":"r","status":"idle","latestRunCompletedAt":"2026-09-12T08:01:00.000Z"""")
+        assertEquals(StatusPill.WAITING, waiting.pill)
+        assertEquals(java.time.Instant.parse("2026-09-12T08:01:00Z").toEpochMilli(), waiting.waitingSince)
+        assertEquals(0, t("b", """"latestRunId":"r","status":"running","latestRunCompletedAt":"2026-09-12T08:01:00.000Z"""").waitingSince)
+    }
+
+    @Test
     fun unseenCompletionWithBackgroundWork() {
         // A command roster does not hold completion: Done, not receded. A monitor does: Waiting, receded.
         for ((kind, top, receded) in listOf(Triple("command", TopStatus.DONE, false), Triple("monitor", TopStatus.WAITING, true))) {

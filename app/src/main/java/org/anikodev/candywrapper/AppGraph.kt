@@ -132,8 +132,8 @@ class AppGraph(private val app: Application) {
     val settledShelf = UiSetting(SETTLED_SHELF, false)
     val snoozedShelf = UiSetting(SNOOZED_SHELF, false)
 
-    /** Settings > Working section: T3's beta `sidebarWorkingShelfEnabled`, off by default as in T3 and CandyWrapper. */
-    val workingSection = UiSetting(WORKING_SECTION, false)
+    /** Settings > Working section: T3's beta `sidebarWorkingShelfEnabled`. On by default, as T3's mobile thread list shows it. */
+    val workingSection = UiSetting(WORKING_SECTION, true)
     /** Whether the Working shelf is open; closed by default, as CandyWrapper's. */
     val workingShelf = UiSetting(WORKING_SHELF, false)
 
