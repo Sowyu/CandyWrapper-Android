@@ -11,6 +11,7 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 - `ui/Sidebar.kt` is T3's sidebar (`Sidebar.tsx`): one flat list of pinned and active cards over the Working, Snoozed and Settled shelves. The cards and the shelf headers copy T3's mobile thread list (`apps/mobile/src/features/threads/thread-list-items.tsx`, its Android row appearance and `MOBILE_DEFAULT_STORED_LAYOUT`): the 20dp project icon and a two-line 16sp title with the status or time on the right, the machine under it and the provider glyph at the bottom right; "Working 2" headers with a chevron. Its rules live in core `sidebar/SidebarLogic.kt`, after `Sidebar.logic.ts` and client-runtime `threadInbox.ts` for the Working shelf.
 - `ui/LegacySidebar.kt` is T3's project tree (`LegacySidebar.tsx`), shown when Settings > Legacy sidebar is on. Both sidebars share the machine switcher, alerts and footer in `ui/SidebarChrome.kt`.
 - `ui/Timeline.kt`, `MarkdownView.kt`, `Composer.kt` and `Pending.kt` are the chat view, `.chat-markdown`, the composer and its trays.
+- `ui/MediaViews.kt` has the players: the sound row, the video with its poster and controls, the page frame for `html_render` replies and HTML files, and the full-screen media viewer. Core `media/Media.kt` decides what a Markdown source, link or attachment shows as.
 
 ## Phone adaptation
 
@@ -48,6 +49,12 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Mobile cards show the machine's own kind of glyph (server, laptop, desktop) | Always the server glyph | The client does not read the machine's kind |
 | Mobile cards put the branch, pull request and issues only where the row layout setting asks; the default shows none | No branch on the card | The phone follows T3 mobile's default layout and has no row layout setting |
 | The expanded image preview dims the page | A black full-screen viewer with pinch zoom, swipe down to close, Save and Share | A phone's photo viewer conventions; there is no pointer to zoom with |
+| A link to a video opens it in the expanded preview; a sound plays only from `![]()` | A link to a video, sound or HTML file also gets its player under the paragraph; the link stays in the text | A phone has no hover preview, and the owner reads these replies on the phone |
+| HTML renders run their scripts in a sandboxed frame (`allow-scripts`) and get the app's theme in the URL fragment | Scripts are off until the page's code switch turns them on, for that page until the app restarts; no theme fragment, which the page reads with a script; no file or storage access; a tapped link opens in the browser | Asked for in the brief; a page that needs scripts says so when it stays blank |
+| "Open full screen" shows on hover over a page | A header over the page with its name, the scripts switch and full screen | No hover on touch |
+| A video preloads its metadata 200px before it scrolls in and plays in the browser's own controls | The poster frame loads when the row is drawn; a tap plays it in place under a bar (time, scrubber, full screen) that hides 2.5 s into playback; full screen carries on from the same second | Android's player has no inline controls that match; nothing plays before a tap |
+| Voice notes draw a waveform from the WAV samples | A scrubber row with the name and time, for voice notes and every other sound | The phone records AAC (`audio/mp4`), which has no samples to draw without decoding |
+| Media actions in a context menu: Copy path or URL, Open in file viewer, Save | The full-screen viewer's bar: Copy path or URL, Open in browser, Save (to Movies, Music or Download/CandyWrapper), Share | No file viewer here; Share is how a phone hands a file on |
 | Stash with a keyboard shortcut; the list restores or deletes | A bookmark button beside attach stashes the draft; it carries the stash's count, and a long press, or a tap with nothing to stash, opens the list. Each row also has Swap, which stashes the draft and restores the prompt in one step | No keyboard on a phone; swap was asked for |
 | The model and effort chips lead the composer's control strip | One pill under the composer, "Opus 5.5 · High", whose menu lists the models and then the effort; the strip keeps attach and stash at the left, ⋯ and send at the right | The owner found the strip cluttered on a phone |
 | The stash lives in browser storage, images as data URLs | `prompt-stash/stash.json` in the app's files, replaced atomically, images as files beside it, as CandyWrapper stores them | A phone keeps images as files |
@@ -95,6 +102,7 @@ Settings > Appearance > Redesign is CandyWrapper's Redesign theme on the Mac (in
 | The model chip reads "Haiku 5.5 Medium" inside the composer | The same words on the frosted pill under the composer, no dot | The pill stays under the card, as in T3's look on a phone |
 | The machine row reads "machine · Worktree/Local" with a menu | A pill with the laptop glyph, the machine and its connection dot | The client does not read the checkout |
 | The waiting pill names the subagent and offers Show | "Waiting", with Stop; the subagents are on T3's "Waiting on N subagents" line above it | One place for subagents in both looks |
+| HTML renders and media get rounded corners in Redesign | The same 12dp corners on pages, videos and sound rows | The Mac's look |
 | Context ring and popover, cost pill, minimap, image gallery, the Subagents side panel, window frame, tab strip, menu bar item | Not built | They need data the client does not decode, or they are Mac-only |
 | The e-mail on the provider card blurs until clicked | Blurs until tapped on Android 12 and later; shows as dots before | `Modifier.blur` needs RenderEffect |
 

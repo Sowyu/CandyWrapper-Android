@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
 import org.anikodev.candywrapper.core.media.ChatAttachment
 import org.anikodev.candywrapper.core.media.ImageRef
 import org.anikodev.candywrapper.core.media.Media
+import org.anikodev.candywrapper.core.media.MediaItem
 import org.anikodev.candywrapper.core.sync.EnvironmentSession
 import org.anikodev.candywrapper.data.ImageStore
 
@@ -98,6 +99,17 @@ interface ThreadImages {
     suspend fun load(ref: ImageRef, px: Int): ImageBitmap?
     suspend fun file(ref: ImageRef): File?
     fun open(items: List<ImageRef>, index: Int)
+
+    /** An address a player or web view opens: signed for the computer's files, as written for the rest. */
+    suspend fun mediaUrl(ref: ImageRef): String? = null
+    /** A video's first frame, already in memory. */
+    fun cachedPoster(ref: ImageRef): ImageBitmap? = null
+    /** A video's first frame at most [px] on its long side. */
+    suspend fun poster(ref: ImageRef, px: Int): ImageBitmap? = null
+    /** Streams the original into [block], for Save and Share. */
+    suspend fun <T> stream(ref: ImageRef, block: (java.io.InputStream) -> T): T? = null
+    /** Opens a video, sound or page full screen, playing from [startMs]. */
+    fun openMedia(item: MediaItem, startMs: Int = 0) {}
 }
 
 val LocalImages = compositionLocalOf<ThreadImages?> { null }
@@ -108,6 +120,7 @@ class SessionImages(
     private val session: EnvironmentSession,
     override val threadId: String?,
     private val onOpen: (List<ImageRef>, Int) -> Unit,
+    private val onOpenMedia: (MediaItem, Int) -> Unit = { _, _ -> },
 ) : ThreadImages {
     override fun cached(ref: ImageRef, px: Int) = store.cached(ref.key, px)?.asImageBitmap()
 
@@ -126,6 +139,25 @@ class SessionImages(
     override suspend fun file(ref: ImageRef) = guard { store.file(ref) { session.imageUrl(ref as ImageRef.Asset) } }
 
     override fun open(items: List<ImageRef>, index: Int) = onOpen(items, index)
+
+    override suspend fun mediaUrl(ref: ImageRef): String? = when (ref) {
+        is ImageRef.Direct -> ref.url
+        is ImageRef.Local -> ref.uri
+        is ImageRef.Asset -> guard { session.imageUrl(ref).toString() }
+    }
+
+    override fun cachedPoster(ref: ImageRef) = store.cachedPoster(ref.key)?.asImageBitmap()
+
+    override suspend fun poster(ref: ImageRef, px: Int): ImageBitmap? {
+        if (ref is ImageRef.Local && !ref.uri.startsWith("file:")) return null
+        val url = mediaUrl(ref) ?: return null
+        if (url.startsWith("data:")) return null
+        return guard { store.poster(ref.key, url, px) }?.asImageBitmap()
+    }
+
+    override suspend fun <T> stream(ref: ImageRef, block: (java.io.InputStream) -> T): T? = guard { store.stream(ref, { session.imageUrl(ref as ImageRef.Asset) }, block) }
+
+    override fun openMedia(item: MediaItem, startMs: Int) = onOpenMedia(item, startMs)
 
     /** Offline, an expired route or a refused asset all draw as "Image unavailable"; cancellation still cancels. */
     private suspend fun <T> guard(block: suspend () -> T?): T? = try {
@@ -221,8 +253,8 @@ fun NaturalImage(ref: ImageRef, onClick: () -> Unit, modifier: Modifier = Modifi
 
 /**
  * A message's attachments (MessagesTimeline.tsx:2402-2490): images in a `max-w-[210px]` two-column
- * grid of 4:3 cells, `rounded-lg border border-border/80 bg-background/70`, then the other files as
- * rows with their name. A tap opens the images in the viewer.
+ * grid of 4:3 cells, `rounded-lg border border-border/80 bg-background/70`, then videos, sounds and
+ * pages as players, then the other files as rows with their name. A tap opens the images in the viewer.
  */
 @Composable
 fun MessageAttachments(attachments: List<ChatAttachment>, modifier: Modifier = Modifier) {
@@ -230,7 +262,8 @@ fun MessageAttachments(attachments: List<ChatAttachment>, modifier: Modifier = M
     val images = LocalImages.current
     // Preview annotations are inputs for the agent, not something the user attached.
     val refs = remember(attachments) { attachments.filter { it.isImage && !it.name.startsWith("preview-annotation-") }.map(Media::attachment) }
-    val files = remember(attachments) { attachments.filter { !it.isImage } }
+    val media = remember(attachments) { attachments.mapNotNull(Media::attachmentMedia) }
+    val files = remember(attachments) { attachments.filter { !it.isImage && Media.attachmentKind(it) == null } }
     val density = LocalDensity.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (refs.isNotEmpty()) {
@@ -252,6 +285,8 @@ fun MessageAttachments(attachments: List<ChatAttachment>, modifier: Modifier = M
                 }
             }
         }
+        // Videos, sounds (voice notes included) and pages play in place (TimelineUserMessageRow.tsx).
+        for (m in media) MediaView(m)
         for (f in files) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(min = 28.dp)) {
                 Icon(Icons.File, c.mutedForeground, 14.dp)

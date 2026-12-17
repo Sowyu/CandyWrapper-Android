@@ -134,6 +134,13 @@ fun RowView(item: TimelineRow, host: TimelineHost) {
             }
         }
         row.kind == RowKind.PLAN -> PlanCard(item, host.planFollowUp?.takeIf { it.rowId == row.id })
+        row.kind == RowKind.TOOL && row.htmlPage != null -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ToolLine(row, host)
+            // `HtmlRenderTimelineRow`: the agent's page under its line, at the height it asked for.
+            val page = row.htmlPage!!
+            val item = remember(page) { Media.htmlPage(page) }
+            HtmlFrame(item, page.height, Modifier.padding(bottom = 8.dp))
+        }
         row.kind == RowKind.TOOL -> ToolLine(row, host)
         row.kind == RowKind.NOTICE -> SystemDivider(listOfNotNull(row.title, row.text?.takeIf { it != row.title }).joinToString(" · "))
         else -> Alert(row.text ?: row.title, NoticeTone.ERROR)

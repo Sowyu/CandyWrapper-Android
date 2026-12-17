@@ -62,6 +62,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.anikodev.candywrapper.core.media.ImageRef
 import org.anikodev.candywrapper.core.media.Media
+import org.anikodev.candywrapper.core.media.MediaKind
+import org.anikodev.candywrapper.core.media.MediaItem
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,6 +101,9 @@ data class PickedFile(val uri: Uri, val name: String, val mimeType: String, val 
     /** Drawn as a thumbnail pill; anything else keeps the file chip. */
     val isImage: Boolean get() = Media.isRasterMime(mimeType)
     val ref: ImageRef.Local get() = ImageRef.Local("local:$uri", name, uri.toString())
+    /** A video, sound or page, which the composer plays or opens instead of a plain chip. */
+    val media: MediaItem? get() = (Media.kindOfMime(mimeType) ?: Media.mimeOfName(name)?.let(Media::kindOfMime))
+        ?.takeIf { it != MediaKind.IMAGE }?.let { MediaItem(it, ref, mimeType, null) }
 }
 
 /** The composer's menus. */
@@ -320,7 +325,12 @@ fun Composer(
                 ) {
                     for (f in files) {
                         if (f.isImage) ImagePill(f, onOpen = { images?.open(refs, refs.indexOf(f.ref)) }) { onRemoveFile(f) }
-                        else AttachmentChip(f) { onRemoveFile(f) }
+                        else {
+                            // A voice note or other sound plays in place, as T3's composer chip does.
+                            val media = f.media
+                            if (media?.kind == MediaKind.AUDIO) AudioRow(media, Modifier.width(240.dp), onRemove = { onRemoveFile(f) })
+                            else AttachmentChip(f, onOpen = media?.let { m -> { images?.openMedia(m) } }) { onRemoveFile(f) }
+                        }
                     }
                 }
             }
@@ -561,13 +571,14 @@ private fun ImagePill(f: PickedFile, onOpen: () -> Unit, onRemove: () -> Unit) {
 }
 
 @Composable
-private fun AttachmentChip(f: PickedFile, onRemove: () -> Unit) {
+private fun AttachmentChip(f: PickedFile, onOpen: (() -> Unit)? = null, onRemove: () -> Unit) {
     val c = Candy.colors
     Row(
-        Modifier.clip(RoundedCornerShape(Radius.md)).background(c.accent).border(1.dp, c.border, RoundedCornerShape(Radius.md)).padding(start = 8.dp),
+        Modifier.clip(RoundedCornerShape(Radius.md)).background(c.accent).border(1.dp, c.border, RoundedCornerShape(Radius.md))
+            .let { if (onOpen != null) it.clickable(role = Role.Button, onClickLabel = "Open ${f.name}", onClick = onOpen) else it }.padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.File, c.mutedForeground, 14.dp)
+        Icon(if (onOpen == null) Icons.File else if (f.media?.kind == MediaKind.HTML) Icons.FileCode2 else Icons.Play, c.mutedForeground, 14.dp)
         Spacer(Modifier.width(6.dp))
         Txt(f.name, CandyType.xs, c.foreground, maxLines = 1, modifier = Modifier.width(110.dp))
         IconButton(Icons.X, "Remove ${f.name}", size = 14.dp, box = 28.dp, onClick = onRemove)

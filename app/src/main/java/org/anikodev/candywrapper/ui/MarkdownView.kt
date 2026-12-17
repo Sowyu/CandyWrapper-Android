@@ -50,6 +50,7 @@ import org.anikodev.candywrapper.core.markdown.MdSpan
 import org.anikodev.candywrapper.core.markdown.TokenKind
 import org.anikodev.candywrapper.core.media.ImageRef
 import org.anikodev.candywrapper.core.media.Media
+import org.anikodev.candywrapper.core.media.MediaKind
 
 /**
  * Parsed Markdown drawn after T3's `.chat-markdown` (index.css): blocks 0.65rem apart, headings
@@ -68,7 +69,10 @@ fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, style: 
 private fun Block(b: MdBlock, style: TextStyle) {
     val c = Candy.colors
     when (b) {
-        is MdBlock.Paragraph -> BasicText(rememberSpans(b.spans), style = style.copy(color = c.foreground))
+        is MdBlock.Paragraph -> {
+            BasicText(rememberSpans(b.spans), style = style.copy(color = c.foreground))
+            LinkedMedia(b.spans)
+        }
         is MdBlock.Heading -> BasicText(
             rememberSpans(b.spans),
             Modifier.padding(top = if (b.level <= 2) 10.dp else 6.dp),
@@ -105,18 +109,28 @@ private fun Block(b: MdBlock, style: TextStyle) {
 
 /**
  * `![alt](src)` (ChatMarkdown.tsx): web images load directly; files on the computer through a
- * signed `media-file` URL, framed. A blocked source shows its alt text.
+ * signed `media-file` URL, framed. A video or sound file plays instead. A blocked source shows
+ * its alt text.
  */
 @Composable
 private fun MarkdownImage(b: MdBlock.Image) {
     val c = Candy.colors
     val images = LocalImages.current
-    val ref = remember(b, images?.threadId) { Media.markdownImage(b.src, b.alt, images?.threadId) }
-    if (ref == null || images == null) {
+    val item = remember(b, images?.threadId) { Media.markdownEmbed(b.src, b.alt, images?.threadId) }
+    if (item == null || images == null) {
         if (b.alt.isNotBlank()) Txt(b.alt, CandyType.sm, c.mutedForeground)
         return
     }
-    NaturalImage(ref, onClick = { images.open(listOf(ref), 0) }, framed = ref is ImageRef.Asset)
+    if (item.kind != MediaKind.IMAGE) return MediaView(item)
+    NaturalImage(item.ref, onClick = { images.open(listOf(item.ref), 0) }, framed = item.ref is ImageRef.Asset)
+}
+
+/** Links in a paragraph to video, sound or HTML files, as players under it. The link stays in the text. */
+@Composable
+private fun LinkedMedia(spans: List<MdSpan>) {
+    val threadId = LocalImages.current?.threadId
+    val items = remember(spans, threadId) { if (spans.any { it.link != null }) Media.linkedMedia(spans, threadId) else emptyList() }
+    for (item in items) MediaView(item)
 }
 
 /** A task-list checkbox: 16dp, `rounded-sm`, filled when done. */

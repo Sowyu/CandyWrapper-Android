@@ -249,7 +249,7 @@ fun OrchestratorScreen(graph: AppGraph, nav: Navigator) {
         )
     }
     val connection = session?.state?.collectAsStateWithLifecycle()?.value
-    val images = remember(session, ui.threadId) { session?.let { s -> ui.threadId?.let { SessionImages(graph.images, s, it) { _, _ -> } } } }
+    val images = remember(session, ui.threadId) { session?.let { s -> ui.threadId?.let { SessionImages(graph.images, s, it, onOpen = { _, _ -> }) } } }
     CompositionLocalProvider(LocalImages provides images) {
         OrchestratorPanel(
             OrchestratorPaneState(
