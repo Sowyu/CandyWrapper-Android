@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The in-app updater installs nightly builds over this one (update.Updater). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- A thread that finishes, fails or waits on you while the app is in the background (data.ThreadNotifier). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Cleartext is allowed because paired computers on a LAN answer over plain http. -->
     <application

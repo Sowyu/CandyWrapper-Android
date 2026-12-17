@@ -96,6 +96,23 @@ fun App(graph: AppGraph, sharedText: String?, consumeShared: () -> Unit) {
         val thread = graph.lastThreadId?.takeIf { env != null && env == graph.lastEnvironmentId }
         Navigator(listOf(Screen.Main(env, thread)))
     }
+    // A tapped notification opens its thread, and the notification goes.
+    val openRequest by graph.openRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(openRequest) {
+        val (env, thread) = openRequest ?: return@LaunchedEffect
+        graph.openRequest.value = null
+        if (graph.environments.session(env) != null) nav.reset(Screen.Main(env, thread))
+    }
+    // Ask once per launch for notifications once a computer is paired (Android 13 and later).
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    val paired by graph.environments.sessions.collectAsStateWithLifecycle()
+    LaunchedEffect(paired.isNotEmpty()) {
+        if (paired.isEmpty() || android.os.Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     LaunchedEffect(sharedText) {
         if (sharedText != null) {
             nav.push(Screen.Pair(sharedText))
@@ -103,7 +120,10 @@ fun App(graph: AppGraph, sharedText: String?, consumeShared: () -> Unit) {
         }
     }
     val main = nav.main
-    LaunchedEffect(main) { main.envId?.let { graph.rememberThread(it, main.threadId) } }
+    LaunchedEffect(main) {
+        main.envId?.let { graph.rememberThread(it, main.threadId) }
+        if (main.envId != null && main.threadId != null) graph.notifier.cancel(main.envId, main.threadId)
+    }
     val drawer = remember { DrawerState(open = main.threadId == null) }
     // With no thread open the sidebar is where the next step is, so a phone shows it.
     LaunchedEffect(main) { if (main.threadId == null && !drawer.isOpen) drawer.open() }

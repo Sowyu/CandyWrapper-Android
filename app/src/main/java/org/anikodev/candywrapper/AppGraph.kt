@@ -65,8 +65,15 @@ class AppGraph(private val app: Application) {
 
     val updater by lazy { Updater(app, scope) }
 
+    /** Background notifications for threads that finish, fail or wait on the user. */
+    val notifier by lazy { org.anikodev.candywrapper.data.ThreadNotifier(app, scope) }
+
+    /** A thread a tapped notification asked to open, as (environment id, thread id); the UI takes it. */
+    val openRequest = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+
     /** The app's front and back, from every activity's start and stop; a link opened from another app runs a second one. */
     val started = StartedActivities { foreground ->
+        notifier.foreground = foreground
         if (_readyFlow.value) environments.setForeground(foreground)
         // The Orchestrator hands its "while closed" task back while it still can.
         orchestrator.foreground.value = foreground
@@ -164,6 +171,7 @@ class AppGraph(private val app: Application) {
         orchestratorStore.load()
         stash.entries
         environments.restore(envs, shells)
+        notifier.start(environments.sessions)
         Timeline.span("cache.loaded", start, "${envs.size} environments, ${shells.values.sumOf { it?.threads?.size ?: 0 }} threads")
         // The first frame shows the last thread, so its rows are read here, while the activity is created.
         val reopen = lastThreadId?.let { t -> lastEnvironmentId?.let(environments::session)?.thread(t) }
