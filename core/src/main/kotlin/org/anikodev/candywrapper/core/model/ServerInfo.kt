@@ -27,6 +27,19 @@ data class ModelSelection(val instanceId: String, val model: String, val options
 
     fun withOption(value: OptionValue) = copy(options = options.filterNot { it.id == value.id } + value)
 
+    /**
+     * This selection moved to [to] on [instanceId]: each picked option survives only where the new
+     * model offers the same option with that value, so a "max" effort never rides onto a model whose
+     * levels stop at high, and a flag never lands on a select.
+     */
+    fun switchedTo(instanceId: String, to: ModelInfo): ModelSelection = ModelSelection(
+        instanceId, to.slug,
+        options.filter { o ->
+            val d = to.options.firstOrNull { it.id == o.id } ?: return@filter false
+            if (d.type == "boolean") o.flag != null else o.text != null && d.choices.any { it.id == o.text }
+        },
+    )
+
     fun toJson(): JsonObject = buildJsonObject {
         put("instanceId", instanceId)
         put("model", model)
@@ -67,6 +80,10 @@ data class OptionChoice(val id: String, val label: String, val isDefault: Boolea
 /** A model's option: `select` has [choices], `boolean` has none. */
 data class OptionDescriptor(val id: String, val label: String, val type: String, val choices: List<OptionChoice>) {
     val defaultChoice: OptionChoice? get() = choices.firstOrNull { it.isDefault } ?: choices.firstOrNull()
+
+    /** The choice [selection] holds, else the default: a value the model no longer lists reads as the default. */
+    fun current(selection: ModelSelection): OptionChoice? =
+        selection.option(id)?.text?.let { t -> choices.firstOrNull { it.id == t } } ?: defaultChoice
 }
 
 /** One `ServerProviderUsageWindow`: its label and how much is used, 0 to 100. */
