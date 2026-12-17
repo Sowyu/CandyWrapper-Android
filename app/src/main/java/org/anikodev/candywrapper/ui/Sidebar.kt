@@ -381,6 +381,7 @@ private fun CardRow(info: RowInfo, now: Long, menuOpen: Boolean, onClick: () -> 
                         Txt(m, CandyType.xxs, c.sidebarMutedForeground.copy(alpha = 0.85f), maxLines = 1, modifier = Modifier.widthIn(max = 120.dp))
                     }
                 }
+                if (t.runningSubagents > 0) RunningSubagents(t.runningSubagents)
                 if (info.driver != null) {
                     val (glyph, tint) = providerIcon(info.driver)
                     Icon(glyph, tint, 14.dp, Modifier.graphicsLayer { alpha = 0.6f })
@@ -388,6 +389,19 @@ private fun CardRow(info: RowInfo, now: Long, menuOpen: Boolean, onClick: () -> 
             }
         }
         menu()
+    }
+}
+
+/** The card's running subagents (SidebarRowViews.swift `subagents` item): the bot glyph and the count. */
+@Composable
+private fun RunningSubagents(n: Int) {
+    val c = Candy.colors
+    Row(
+        Modifier.semantics { contentDescription = "$n subagent${if (n == 1) "" else "s"} running" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(Icons.Bot, c.iconMuted, 14.dp)
+        Txt("$n", CandyType.xs, c.secondaryLabel)
     }
 }
 

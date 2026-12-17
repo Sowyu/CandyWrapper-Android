@@ -13,7 +13,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.anikodev.candywrapper.core.markdown.MdBlock
 import org.anikodev.candywrapper.core.markdown.Markdown
+import org.anikodev.candywrapper.core.model.RootTurnStatus
 import org.anikodev.candywrapper.core.model.RowKind
+import org.anikodev.candywrapper.core.model.SubagentRecord
+import org.anikodev.candywrapper.core.model.ThreadLineage
 import org.anikodev.candywrapper.core.model.TurnRow
 import org.anikodev.candywrapper.core.rpc.RpcConnection
 import org.anikodev.candywrapper.core.store.LocalCache
@@ -38,6 +41,28 @@ data class TimelineRow(val row: TurnRow, val markdown: List<MdBlock>?) : Timelin
 data class ToolGroup(override val key: String, val rows: List<TimelineRow>) : TimelineItem {
     val running: Boolean get() = rows.any { it.row.running }
     val failed: Int get() = rows.count { it.row.failed }
+}
+
+/**
+ * Subagents launched together, drawn as cards (T3 6316 `MessagesTimeline.logic.ts`, CandyWrapper's
+ * InlineSubagentRows): failed and waiting ones always show, then up to [LIMIT] more, running before
+ * settled, in launch order; "Show N more" reveals the rest.
+ */
+data class SubagentGroup(override val key: String, val rows: List<TimelineRow>, val shown: List<TimelineRow>) : TimelineItem {
+    val hidden: Int get() = rows.size - shown.size
+
+    companion object {
+        const val LIMIT = 3
+
+        fun of(rows: List<TimelineRow>): SubagentGroup {
+            fun attention(r: TimelineRow) = r.row.failed || r.row.status == "waiting"
+            val picked = HashSet<String>()
+            rows.filter(::attention).forEach { picked += it.key }
+            val rest = rows.filterNot(::attention)
+            (rest.filter { it.row.running } + rest.filterNot { it.row.running }).take(LIMIT).forEach { picked += it.key }
+            return SubagentGroup("agents:" + rows.first().key, rows, rows.filter { it.key in picked })
+        }
+    }
 }
 
 /**
@@ -76,6 +101,12 @@ class ThreadSession internal constructor(
         val olderError: String? = null,
         /** True when the thread has no user message yet, so the first one seeds the title. */
         val empty: Boolean = true,
+        /** The projection's subagent records, for the strip over the composer. */
+        val subagents: List<SubagentRecord> = emptyList(),
+        /** The runs of the latest turn ([ThreadProjection.latestTurn]). */
+        val latestTurn: Set<String> = emptySet(),
+        val lineage: ThreadLineage? = null,
+        val rootTurn: RootTurnStatus? = null,
     )
 
     val envId: String get() = environment.id
@@ -247,6 +278,10 @@ class ThreadSession internal constructor(
                 loadingOlder = prev.loadingOlder,
                 olderError = prev.olderError,
                 empty = rows.none { it.type == "user_message" },
+                subagents = projection.subagents().let { if (it == prev.subagents) prev.subagents else it },
+                latestTurn = projection.latestTurn().let { if (it == prev.latestTurn) prev.latestTurn else it },
+                lineage = projection.lineage,
+                rootTurn = projection.rootTurn,
             ).also { _state.value = it }
         }
     }
@@ -370,19 +405,35 @@ class ThreadSession internal constructor(
         attach(conn)
     }
 
-    /** Folds runs of two or more tool rows into a [ToolGroup] keyed by its first row. */
-    private fun group(rows: List<TimelineRow>): List<TimelineItem> {
-        val out = ArrayList<TimelineItem>(rows.size)
-        var i = 0
-        while (i < rows.size) {
-            var j = i
-            while (j < rows.size && rows[j].kind == RowKind.TOOL) j++
-            when {
-                j - i >= 2 -> { out += ToolGroup("tools:" + rows[i].key, rows.subList(i, j).toList()); i = j }
-                else -> { out += rows[i]; i++ }
+    private fun group(rows: List<TimelineRow>): List<TimelineItem> = groupRows(rows)
+
+    companion object {
+        private const val SAVE_DEBOUNCE_MS = 5_000L
+        private const val MAX_RESUBSCRIBES = 2
+
+        /**
+         * Folds runs of two or more tool rows into a [ToolGroup] keyed by its first row, and runs of subagent
+         * rows into a [SubagentGroup].
+         */
+        fun groupRows(rows: List<TimelineRow>): List<TimelineItem> {
+            val out = ArrayList<TimelineItem>(rows.size)
+            var i = 0
+            while (i < rows.size) {
+                var j = i
+                if (rows[i].kind == RowKind.SUBAGENT) {
+                    while (j < rows.size && rows[j].kind == RowKind.SUBAGENT) j++
+                    out += SubagentGroup.of(rows.subList(i, j).toList())
+                    i = j
+                    continue
+                }
+                while (j < rows.size && rows[j].kind == RowKind.TOOL) j++
+                when {
+                    j - i >= 2 -> { out += ToolGroup("tools:" + rows[i].key, rows.subList(i, j).toList()); i = j }
+                    else -> { out += rows[i]; i++ }
+                }
             }
+            return out
         }
-        return out
     }
 
     private fun markdownFor(row: TurnRow): List<MdBlock>? = when (row.kind) {
@@ -401,10 +452,5 @@ class ThreadSession internal constructor(
                 runCatching { cache.saveThread(envId, threadId, snapshot) }
             }
         }
-    }
-
-    private companion object {
-        const val SAVE_DEBOUNCE_MS = 5_000L
-        const val MAX_RESUBSCRIBES = 2
     }
 }

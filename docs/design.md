@@ -56,6 +56,10 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Skill badges in the `/` menu carry a lucide glyph | The source word only (Personal, Repo, System) | `user-round` is not in CandyWrapper's icon set |
 | The `/` menu scans the thread's worktree for commands and skills | It scans the project's checkout | The client does not read the thread's worktree path |
 | `/usage-limits` opens the usage panel | Not offered | The server adds it only for clients that ask, and there is no panel here |
+| Subagent rows in the chat show a spinner while they run | A still loader glyph; the elapsed time is what moves | Nothing spins without progress |
+| "Waiting on N subagents" over the composer: Details opens the Subagents side panel | Details opens the list in the same tray: each subagent's model, status and time, and a tap opens its thread over the parent | A phone has no side panel |
+| A subagent row opens the child in the right panel | It opens the child over the parent; Back and "Open parent" return, and the sidebar keeps the parent marked | No right panel on a phone |
+| Fork from a response's menu | Fork thread in the thread's ⋯ menu, from the latest stable point | Long press on a message is text selection here |
 | The machine switcher (not in T3) | Lists All machines first when there are several, and starts there | The phone reads several computers; T3's sidebar always merges every connected environment |
 
 ## Redesign (Experimental)
@@ -85,8 +89,8 @@ Settings > Appearance > Redesign is CandyWrapper's Redesign theme on the Mac (in
 | The model picker pops over the composer: search, favourites, rail, list card, detail pane, then the effort levels and traits along the bottom | A bottom sheet (200 ms) on the sidebar ground: the rail, the list card with the provider card and the models, then the effort levels and any switch traits under them. A model or a level picks and closes; a switch toggles in place | A phone lists a handful of models and has no hover for the detail pane; dialogs here do not host text fields; there is no providers page |
 | The model chip reads "Haiku 5.5 Medium" inside the composer | The same words on the frosted pill under the composer, no dot | The pill stays under the card, as in T3's look on a phone |
 | The machine row reads "machine · Worktree/Local" with a menu | A pill with the laptop glyph, the machine and its connection dot | The client does not read the checkout |
-| The waiting pill names the subagent and offers Show | "Waiting", with Stop | The shell carries the Waiting status, not the subagents |
-| Context ring and popover, cost pill, minimap, image gallery, subagent strip, window frame, tab strip, menu bar item | Not built | They need data the client does not decode, or they are Mac-only |
+| The waiting pill names the subagent and offers Show | "Waiting", with Stop; the subagents are on T3's "Waiting on N subagents" line above it | One place for subagents in both looks |
+| Context ring and popover, cost pill, minimap, image gallery, the Subagents side panel, window frame, tab strip, menu bar item | Not built | They need data the client does not decode, or they are Mac-only |
 | The e-mail on the provider card blurs until clicked | Blurs until tapped on Android 12 and later; shows as dots before | `Modifier.blur` needs RenderEffect |
 
 ## Motion

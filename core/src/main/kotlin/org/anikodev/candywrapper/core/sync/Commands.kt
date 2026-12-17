@@ -135,6 +135,21 @@ object Commands {
 
     fun rename(threadId: String, title: String) = command("thread.metadata.update", threadId) { put("title", title.trim()) }
 
+    /**
+     * `thread.fork` (protocol.md 7.2, contracts `orchestrationV2.ts:4011-4022`): a new thread [targetThreadId]
+     * with [sourceThreadId]'s history up to its latest stable point. It names no `threadId` of its own.
+     */
+    fun fork(sourceThreadId: String, targetThreadId: String, title: String?) = buildJsonObject {
+        put("type", "thread.fork")
+        put("commandId", newId())
+        put("createdBy", "user")
+        put("creationSource", SOURCE)
+        put("sourceThreadId", sourceThreadId)
+        put("targetThreadId", targetThreadId)
+        put("sourcePoint", buildJsonObject { put("type", "latest_stable") })
+        title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
+    }
+
     fun archive(threadId: String) = command("thread.archive", threadId)
 
     fun unarchive(threadId: String) = command("thread.unarchive", threadId)

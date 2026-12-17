@@ -224,7 +224,9 @@ private fun SidebarHost(
     val scoped = if (all) sessions else listOf(sessions.firstOrNull { it.id == machineSetting } ?: sessions.firstOrNull { it.id == main.envId } ?: sessions.first())
     val environments = sessions.map { s -> key(s.id) { sidebarEnvironment(s) } }
     val current = if (all) SidebarEnvironment.all(environments) else environments.first { it.id == scoped[0].id }
-    val openKey = main.threadId?.let { "${main.envId}:$it" }
+    // A subagent has no row, so while one is open its nearest listed ancestor's row is marked.
+    val openShell = sessions.firstOrNull { it.id == main.envId }?.threads?.collectAsStateWithLifecycle()?.value
+    val openKey = main.threadId?.let { id -> "${main.envId}:${main.envId?.let { e -> openShell?.listedAncestor(e, id) } ?: id}" }
     val now = rememberMinuteClock()
     val scope = rememberCoroutineScope()
     val scopeKey = scoped.joinToString { it.id }

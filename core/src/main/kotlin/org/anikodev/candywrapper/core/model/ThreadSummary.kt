@@ -3,6 +3,7 @@ package org.anikodev.candywrapper.core.model
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import org.anikodev.candywrapper.core.json.arr
+import org.anikodev.candywrapper.core.json.long
 import org.anikodev.candywrapper.core.json.obj
 import org.anikodev.candywrapper.core.json.str
 
@@ -48,13 +49,20 @@ data class ThreadSummary(
     val returnTime: Long = 0,
     /** When the user last sent to it (`sortWorkingThreadsBySend`): created, or the last authored message. */
     val sendTime: Long = 0,
+    /** The parent thread of a subagent thread (`lineage.relationshipToParent == "subagent"`), else null. Such rows stay out of the lists. */
+    val subagentOf: String? = null,
+    /** `runningSubagentCount`: subagents still working under this thread, for the card's badge. */
+    val runningSubagents: Int = 0,
 ) {
     /**
      * client-runtime `isThreadWorking`: busy without the user, so the Working shelf takes it. A run
      * in progress, or one parked on background work; approvals, questions and failures stay out.
      */
-    // ponytail: no subagent-request or settled-plan checks (the shell drops subagent rows); add them if a waiting plan or subagent question hides in Working
+    // ponytail: no settled-plan check; add it if a waiting plan hides in Working. A subagent's question lifts the parent's pill (ThreadListModel.build).
     val working: Boolean get() = pill == StatusPill.WORKING || pill == StatusPill.WAITING
+
+    /** Listed in the sidebar: not a subagent (`isListedThreadLineage`). */
+    val listed: Boolean get() = subagentOf == null
 
     /** `env:thread`, unique across computers. */
     val key: String get() = "$envId:$id"
@@ -100,13 +108,15 @@ data class ThreadSummary(
         const val VISIT_THROTTLE_MS = 10_000L
 
         /**
-         * Decodes a shell thread. Null for rows the lists never show: subagent threads, archived or
-         * deleted ones, and anything without an id. The archived list passes [archived] to keep its rows.
+         * Decodes a shell thread. Null for archived or deleted ones and anything without an id; the archived
+         * list passes [archived] to keep its rows. Subagent threads decode with [subagentOf] set, and
+         * [ThreadListModel] keeps them out of the lists.
          */
         fun fromShell(o: JsonObject, nowMs: Long = System.currentTimeMillis(), archived: Boolean = false, envId: String = ""): ThreadSummary? {
             val id = o.str("id") ?: return null
             val projectId = o.str("projectId") ?: return null
-            if (o.obj("lineage")?.str("relationshipToParent") == "subagent") return null
+            val lineage = o.obj("lineage")
+            val subagentOf = if (lineage?.str("relationshipToParent") == "subagent") lineage.str("parentThreadId") ?: "" else null
             if ((o.str("archivedAt") != null && !archived) || o.str("deletedAt") != null) return null
             val pill = pill(o)
             val createdAt = time(o.str("createdAt"))
@@ -154,6 +164,8 @@ data class ThreadSummary(
                 providerInstanceId = o.str("providerInstanceId") ?: o.obj("modelSelection")?.str("instanceId"),
                 returnTime = maxOf(createdAt, time(o.str("unsettledAt")), requested, completed),
                 sendTime = maxOf(createdAt, authored),
+                subagentOf = subagentOf,
+                runningSubagents = o.long("runningSubagentCount")?.toInt() ?: 0,
             )
         }
 
@@ -258,15 +270,62 @@ data class ThreadListModel(
     val groups: List<ProjectGroup> = emptyList(),
     val threadCount: Int = 0,
     val projects: List<ProjectSummary> = emptyList(),
+    /** Subagent threads by [ThreadSummary.key]. The lists leave them out; the strip and the parent link read them. */
+    val subagents: Map<String, ThreadSummary> = emptyMap(),
 ) {
+    /** A listed or subagent thread by computer and id. */
+    fun find(envId: String, id: String): ThreadSummary? =
+        subagents["$envId:$id"] ?: groups.firstNotNullOfOrNull { g -> g.threads.firstOrNull { it.id == id && it.envId == envId } }
+
+    /** The subagent threads of one computer by id, for [SubagentStrip.make]. */
+    fun subagentsOn(envId: String): Map<String, ThreadSummary> = subagents.values.filter { it.envId == envId }.associateBy { it.id }
+
+    /**
+     * The listed thread that stands for [id]: itself, or for a subagent the nearest listed ancestor
+     * (`resolveListedAncestorThreadRef`), so the sidebar marks the parent while a child is open. A broken
+     * chain resolves to [id].
+     */
+    fun listedAncestor(envId: String, id: String): String {
+        var current = id
+        val seen = HashSet<String>()
+        while (true) {
+            val t = subagents["$envId:$current"] ?: return current
+            val parent = t.subagentOf?.takeIf { it.isNotEmpty() } ?: return id
+            if (!seen.add(current)) return id
+            current = parent
+        }
+    }
+
     companion object {
-        /** Projects with recent activity first; threads in [ThreadOrder]. Threads of unknown projects go last. */
+        /**
+         * Projects with recent activity first; threads in [ThreadOrder]. Threads of unknown projects go last.
+         * Subagent threads stay out of the groups; a question or approval in one shows on its listed
+         * ancestor's pill (`pendingSubagentRequestsByThread`, threadShell.ts:48-89).
+         */
         fun build(projects: Map<String, ProjectSummary>, threads: Collection<ThreadSummary>, nowMs: Long = System.currentTimeMillis()): ThreadListModel {
             val order = ThreadOrder(nowMs)
-            val byProject = threads.groupBy { it.projectId }
+            val subagents = threads.filter { !it.listed }.associateBy { it.key }
+            val lifted = HashMap<String, StatusPill>()
+            for (child in subagents.values) {
+                if (child.pill != StatusPill.INPUT && child.pill != StatusPill.APPROVAL) continue
+                var parent = child.subagentOf
+                val seen = HashSet<String>()
+                while (parent != null && seen.add(parent)) {
+                    val p = subagents["${child.envId}:$parent"] ?: break
+                    parent = p.subagentOf
+                }
+                if (parent == null) continue
+                // A question outranks an approval, as T3's request kinds do.
+                if (lifted[parent] != StatusPill.INPUT) lifted[parent] = child.pill
+            }
+            val listed = threads.filter { it.listed }.map { t ->
+                val pill = lifted[t.id]
+                if (pill != null && t.pill != StatusPill.INPUT && t.pill != StatusPill.APPROVAL) t.copy(pill = pill) else t
+            }
+            val byProject = listed.groupBy { it.projectId }
             val groups = byProject.map { (projectId, list) -> ProjectGroup(projects[projectId], list.sortedWith(order)) }
                 .sortedWith(compareBy<ProjectGroup> { it.project == null }.thenByDescending { g -> g.threads.maxOf { it.activityAt } })
-            return ThreadListModel(groups, threads.size, projects.values.toList())
+            return ThreadListModel(groups, listed.size, projects.values.toList(), subagents)
         }
 
         /**
@@ -281,7 +340,7 @@ data class ThreadListModel(
             val groups = models.flatMap { (label, m) ->
                 m.groups.map { g -> if ((titles[g.project?.title ?: ""]?.size ?: 0) > 1) g.copy(machine = label) else g }
             }.sortedWith(compareBy<ProjectGroup> { it.project == null }.thenByDescending { g -> g.threads.maxOf { it.activityAt } })
-            return ThreadListModel(groups, models.sumOf { it.second.threadCount }, models.flatMap { it.second.projects })
+            return ThreadListModel(groups, models.sumOf { it.second.threadCount }, models.flatMap { it.second.projects }, models.fold(emptyMap()) { acc, m -> acc + m.second.subagents })
         }
     }
 }

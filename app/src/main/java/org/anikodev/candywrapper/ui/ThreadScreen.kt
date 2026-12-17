@@ -82,6 +82,11 @@ import org.anikodev.candywrapper.core.sync.TimelineItem
 import org.anikodev.candywrapper.core.sync.TimelineRow
 import org.anikodev.candywrapper.core.composer.SlashMenu
 import org.anikodev.candywrapper.core.sync.ToolGroup
+import org.anikodev.candywrapper.core.sync.SubagentGroup
+import org.anikodev.candywrapper.core.model.SubagentStrip
+import org.anikodev.candywrapper.core.model.Subagents
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.anikodev.candywrapper.core.sync.UploadedAttachment
 import org.anikodev.candywrapper.core.timing.Timeline
 
@@ -121,7 +126,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val shell by session.threads.collectAsStateWithLifecycle()
     val server by session.server.collectAsStateWithLifecycle()
     val (summary, project) = remember(shell, threadId) {
-        shell.groups.firstNotNullOfOrNull { g -> g.threads.firstOrNull { it.id == threadId }?.let { it to g.project } } ?: (null to null)
+        // A subagent thread is not in the groups; its project still is.
+        val s = shell.find(envId, threadId)
+        s to (shell.groups.firstOrNull { g -> g.project?.id == s?.projectId }?.project ?: shell.projects.firstOrNull { it.id == s?.projectId })
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -134,8 +141,20 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     var error by remember { mutableStateOf<String?>(null) }
     val expanded = remember(threadId) { mutableStateMapOf<String, Boolean>() }
     val details = remember(threadId) { mutableStateMapOf<String, ItemDetail>() }
+    // A subagent opens over its parent, so Back and "Open parent" return there and the sidebar keeps the parent marked.
+    val openChild: (String) -> Unit = { id -> Timeline.mark("thread.subagent.open", id.take(8)); nav.push(Screen.Main(envId, id)) }
     val host = remember(thread) {
-        TimelineHost.forThread(thread, expanded, details) { checkpointId, title -> nav.push(Screen.Diff(envId, threadId, checkpointId, title)) }
+        TimelineHost.forThread(thread, expanded, details, { checkpointId, title -> nav.push(Screen.Diff(envId, threadId, checkpointId, title)) }, openChild)
+    }
+    LaunchedEffect(state.subagents) { host.subagents = state.subagents.associateBy { it.id } }
+    val strip = remember(state.subagents, state.latestTurn, shell, summary) {
+        SubagentStrip.make(state.subagents, shell.subagentsOn(envId), state.latestTurn, summary)
+    }
+    val parentId = state.lineage?.takeIf { it.subagent }?.parentThreadId ?: summary?.subagentOf?.ifEmpty { null }
+    fun openParent() {
+        val id = parentId ?: return
+        val below = nav.stack.getOrNull(nav.stack.lastIndex - 1)
+        if (below is Screen.Main && below.envId == envId && below.threadId == id) nav.pop() else nav.reset(Screen.Main(envId, id))
     }
 
     fun act(label: String?, block: suspend () -> Unit) {
@@ -284,8 +303,23 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 }
             },
             onDiff = { d -> nav.push(Screen.Diff(envId, threadId, d.checkpointId, d.title)) },
+            banner = parentId?.let { id -> { ParentLink(shell.find(envId, id)?.title ?: "Parent thread", ::openParent) } },
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
+                if (state.lineage?.providerNative != true) {
+                    MenuItem("Fork thread", Icons.GitFork, enabled = live, detail = "A new thread with this conversation so far") {
+                        close()
+                        act("Forking") {
+                            val target = Commands.newId()
+                            val start = Timeline.nowMs()
+                            session.dispatch(Commands.fork(threadId, target, (state.title ?: summary?.title)?.let { "$it fork" }))
+                            // `waitForThreadShell`: the fork opens once its row reaches this phone, or after 5 s regardless.
+                            withTimeoutOrNull(5_000) { session.threads.first { it.find(envId, target) != null } }
+                            Timeline.span("thread.fork", start, target.take(8))
+                            nav.reset(Screen.Main(envId, target))
+                        }
+                    }
+                }
                 MenuItem("Refresh", Icons.RefreshCw, detail = "Subscribe again from the last event seen") { close(); thread.resubscribe() }
                 if (summary?.unread == false && summary.pill == StatusPill.READY) {
                     MenuItem("Mark unread", Icons.EyeOff, enabled = live) {
@@ -302,6 +336,25 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
         ) {
             val pending = state.pending.firstOrNull()
             if (state.phase == ThreadSession.Phase.DELETED) return@ThreadView
+            if (state.lineage?.providerNative == true) {
+                // The provider runs this conversation, so nothing can be sent here.
+                ProviderSubagentBar(
+                    driver = state.meta.model?.instanceId?.let(server::provider)?.driver,
+                    model = state.meta.model?.let { m -> server.provider(m.instanceId)?.model(m.model)?.name ?: Subagents.modelSlugName(m.model) } ?: "Subagent",
+                    effort = null,
+                    status = state.rootTurn,
+                    onOpenParent = parentId?.let { { openParent() } },
+                )
+                return@ThreadView
+            }
+            if (strip.visible && !stashOpen) {
+                SubagentStripView(
+                    strip,
+                    modelName = { id, slug -> server.provider(id)?.model(slug)?.name },
+                    onOpen = openChild,
+                    onStop = if (live && state.stoppableRunId != null) ({ act("Stopping") { thread.stop() } }) else null,
+                )
+            }
             // Stash rides at the top of the stack; a request or the queue sits right on the composer (CandyWrapper f8ddfbf5).
             if (stashOpen && pending == null) {
                 StashList(
@@ -350,7 +403,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     pending != null -> APPROVAL_LOCK
                     else -> null
                 },
-                trayAbove = pending != null || state.queued.isNotEmpty() || stashOpen,
+                trayAbove = pending != null || state.queued.isNotEmpty() || stashOpen || strip.visible,
                 onStash = ::stashDraft,
                 stashCount = stashed.size,
                 onOpenStash = { stashOpen = !stashOpen },
@@ -403,6 +456,8 @@ fun ThreadView(
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
     menuOpen: Boolean = false,
     onDiff: (DiffTotals) -> Unit = {},
+    /** A line under the header, such as a subagent's way back to its parent. */
+    banner: (@Composable () -> Unit)? = null,
     bottom: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Candy.colors
@@ -429,6 +484,7 @@ fun ThreadView(
                 HeaderPill(diff, onDiff, actionsButton)
             } else actionsButton()
         }
+        if (banner != null) Box(Modifier.widthIn(max = ChatLaneWidth).fillMaxWidth().align(Alignment.CenterHorizontally)) { banner() }
         // The thread runs on under the composer and its pills; the list pads its end by their height
         // so the newest row can still scroll clear of them.
         var bottomPx by remember { mutableIntStateOf(0) }
@@ -500,6 +556,7 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
                 Box(Modifier.padding(top = rowGap(item).dp)) {
                     when (item) {
                         is ToolGroup -> ToolGroupView(item, host)
+                        is SubagentGroup -> SubagentGroupView(item, host)
                         is TimelineRow -> RowView(item, host)
                     }
                 }
@@ -535,6 +592,7 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
 
 private fun contentType(item: TimelineItem): Any = when (item) {
     is ToolGroup -> "group"
+    is SubagentGroup -> "agents"
     is TimelineRow -> if (item.row.type == "checkpoint") "checkpoint" else item.kind
 }
 

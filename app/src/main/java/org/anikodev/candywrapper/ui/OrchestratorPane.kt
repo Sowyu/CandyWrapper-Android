@@ -270,6 +270,7 @@ private fun flatten(items: List<TimelineItem>): List<TurnRow> = buildList {
     for (i in items) when (i) {
         is TimelineRow -> add(i.row)
         is ToolGroup -> i.rows.forEach { add(it.row) }
+        is org.anikodev.candywrapper.core.sync.SubagentGroup -> i.rows.forEach { add(it.row) }
     }
 }
 
