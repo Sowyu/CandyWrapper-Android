@@ -764,8 +764,9 @@ private fun SectionHeader(group: SidebarProjectGroup?, label: String, count: Int
 /**
  * Redesign's thread row (after Capy, 48dp): the title with the status at its right, then a small
  * gray line with the branch and the time. Under a section the header names the project; elsewhere
- * a folder icon leads and the line names the project. Working shows Capy's dot grid, Waiting a white
- * one. Long press opens the row's actions, Capy's hover group on a phone.
+ * a folder icon leads and the line names the project. The provider glyph ends the line. Working
+ * shows Capy's dot grid, Waiting a white one. Long press opens the row's actions, Capy's hover
+ * group on a phone.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -836,9 +837,12 @@ private fun CapyRow(info: RowInfo, now: Long, inSection: Boolean, menuOpen: Bool
                     info.machine,
                     if (inSection) relativeTime(t.activityAt, now) else null,
                 ).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (meta.isNotEmpty() || t.pullRequest != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (meta.isNotEmpty() || t.pullRequest != null || info.driver != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     t.pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp)) }
-                    Txt(meta, tnum.copy(fontSize = 11.sp, lineHeight = 16.sp), c.secondaryLabel, maxLines = 1)
+                    Txt(meta, tnum.copy(fontSize = 11.sp, lineHeight = 16.sp), c.secondaryLabel, maxLines = 1, modifier = Modifier.weight(1f))
+                    // The Mac's ProviderStackView under Redesign: one 12dp glyph in the secondary color at the meta
+                    // line's right edge, Claude's spark mono like the rest.
+                    if (info.driver != null) Icon(providerIcon(info.driver).first, c.secondaryLabel, 12.dp, Modifier.padding(start = 4.dp))
                 }
             }
         }
