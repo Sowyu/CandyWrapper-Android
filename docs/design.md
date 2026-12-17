@@ -94,6 +94,11 @@ Redesign is CandyWrapper's Redesign theme on the Mac (internally "Dither", after
 - Settings > Appearance > Experimental Orchestrator features (Redesign only, off by default) adds the Orchestrator: the pinned sidebar row with its bot, the pane with Chat, Overview and Needs you, and Settings > Orchestrator. [orchestrator.md](orchestrator.md) has how it works on a phone, how it shares one Orchestrator with the Mac and where it differs.
 - The stash list rides at the top of the stack, above a request or the queue, which sit right on the composer (CandyWrapper f8ddfbf5). T3's look keeps the same order, so its tray stays joined to the composer.
 - The model pill leads the row under the composer, before the machine row and the waiting pill.
+- T3 Connect follows the Mac's T3ConnectSignInDialog: Clerk's titles and copy, the labelled field, "Didn't receive a code? Resend", a full-width Continue and "Use another method". Signed in, it shows the account card with Sign out, then Linked computers with Refresh over one card of computers, each with its connection state, red when it failed.
+- Pairing follows the Mac's AddEnvironmentDialog: its title and line, the selected Remote link card, Host and Pairing code, the hint, then the outline "Add environment".
+- Timing sits on the Mac's settings pages: App, Computers with a state dot each, and the marks in one inset card.
+- The diff follows the Mac's unified diff: the chevron, the file glyph, the whole path and +N −N, then one number column in the line's colour, a 3dp bar (solid green added, dashed red removed), the tint from the text column on, no +/- marks, and "N unmodified lines" between hunks, counted by core's `UnifiedDiff.unmodifiedBefore`.
+- Sidebar rows end their meta line with the provider glyph, 12dp in the secondary colour with Claude's spark mono, as the Mac's ProviderStackView does under Redesign.
 
 | Mac Redesign | Here | Why |
 |---|---|---|
@@ -122,6 +127,9 @@ Redesign is CandyWrapper's Redesign theme on the Mac (internally "Dither", after
 | The machine row reads "machine · Worktree/Local" with a menu | A pill with the laptop glyph, the machine and its connection dot | The client does not read the checkout |
 | The waiting pill names the subagent and offers Show | The same for subagents ("Waiting on 3 subagents", each one and Stop in its menu); other background work reads "Waiting", with Stop | The phone has only the subagent list |
 | HTML renders and media get rounded corners in Redesign | The same 12dp corners on pages, videos and sound rows | The Mac's look |
+| Sign-in is a dialog over the window | The same form as the T3 Connect page | A phone page has the room; the page is where Settings sends it |
+| Add Environment offers Remote link and SSH | Remote link only, as a page | SSH needs the computer's own ssh config and agent |
+| The diff panel has turn, split, wrap and whitespace controls | Wrap only; files fold from their header | A phone has no room for split, and the page shows one run |
 | Context ring and popover, minimap, the Subagents side panel, window frame, tab strip, menu bar item | Not built | They need data the client does not decode, or they are Mac-only |
 | The e-mail on the provider card blurs until clicked | Blurs until tapped on Android 12 and later; shows as dots before | `Modifier.blur` needs RenderEffect |
 

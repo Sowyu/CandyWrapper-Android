@@ -238,6 +238,7 @@ fun CButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     size: ButtonSize = ButtonSize.DEFAULT,
+    wide: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = Candy.colors
@@ -264,11 +265,11 @@ fun CButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.height(size.height).pressScale(source).graphicsLayer { alpha = if (enabled) 1f else 0.64f }
+            Modifier.let { if (wide) it.fillMaxWidth() else it }.height(size.height).pressScale(source).graphicsLayer { alpha = if (enabled) 1f else 0.64f }
                 .clip(shape).background(fill).let { if (pressed) it.background(pressedFill) else it }
                 .border(1.dp, border, shape).padding(horizontal = size.padding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (size == ButtonSize.DEFAULT) 8.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (size == ButtonSize.DEFAULT) 8.dp else 6.dp, Alignment.CenterHorizontally),
         ) {
             if (icon != null) Icon(icon, text, size.icon)
             Txt(label, if (size == ButtonSize.XS) CandyType.smMedium else CandyType.baseMedium, text, maxLines = 1)
@@ -500,6 +501,7 @@ fun ListRow(
     icon: ImageVector? = null,
     leading: (@Composable () -> Unit)? = null,
     labelColor: Color = Candy.colors.foreground,
+    detailColor: Color = Candy.colors.mutedForeground,
     selected: Boolean = false,
     enabled: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
@@ -517,7 +519,7 @@ fun ListRow(
         if (leading != null) leading()
         Column(Modifier.weight(1f)) {
             Txt(label, CandyType.base, if (enabled) labelColor else c.mutedForeground, maxLines = 2)
-            if (detail != null) Txt(detail, CandyType.sm, c.mutedForeground, maxLines = 3)
+            if (detail != null) Txt(detail, CandyType.sm, detailColor, maxLines = 3)
         }
         if (trailing != null) trailing()
         if (selected) Icon(Icons.Check, c.foreground, 18.dp)
