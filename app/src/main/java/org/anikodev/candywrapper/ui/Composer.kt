@@ -143,12 +143,14 @@ private fun chipsAsLabels(style: SpanStyle) = OutputTransformation {
 class ComposerCaret {
     internal var field: TextFieldState? = null
 
-    /** Puts the picks' chips at the caret: a file always, an image only when the prompt has text beside chips. */
+    /**
+     * Puts every pick's chip at the caret. The Mac skips an image's chip on an empty prompt; here each
+     * pick lands where the caret is, so the user places it (the user on the phone, 2026-12-17).
+     */
     fun insertChips(picked: List<PickedFile>) {
         val field = field ?: return
         val text = field.text.toString()
-        val imagesGetChips = ContextReferences.strip(text).isNotBlank()
-        val refs = picked.map { it.reference }.filter { imagesGetChips || it.kind != "image" }
+        val refs = picked.map { it.reference }
         if (refs.isEmpty()) return
         val (next, cursor) = ContextReferences.insert(text, field.selection.min, field.selection.max, refs)
         field.edit { replace(0, length, next); selection = TextRange(cursor) }
@@ -373,7 +375,7 @@ fun Composer(
     }
     // The card's place in the window, read only by the open menu so moving it recomposes nothing else.
     val anchor = remember { mutableStateOf(IntRect.Zero) }
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = if (trayAbove) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 2.dp, top = if (trayAbove) 0.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (error != null) Alert(error, NoticeTone.ERROR, action = "Dismiss", onAction = onDismissError)
         voiceError?.let { Alert(it, NoticeTone.ERROR, action = "Dismiss", onAction = { voiceError = null }) }
         Column(
@@ -444,8 +446,8 @@ fun Composer(
                 },
             )
             if (!recorder.recording) BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // T3's resting strip shows every control that fits; on a phone mode and access move into ⋯ (CompactComposerControlsMenu).
-            // The model and its effort sit in the pill under the card, so the strip keeps attach and stash at the left, ⋯ and send at the right.
+            // T3's phone strip hides access and mode under ⋯ (CompactComposerControlsMenu); this keeps both visible and
+            // drops only the access chip's name on a narrow screen. The model and its effort sit in the pill under the card.
             val compact = maxWidth < 520.dp
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -461,33 +463,16 @@ fun Composer(
                         }
                     }
                     if (onStash != null) StashButton(stashCount, canStash, locked == null, onStash, onOpenStash)
-                    if (compact) {
-                        if (settings.interactionMode == "plan" && onTogglePlan != null) PlanToggle(true, locked == null, onTogglePlan)
-                    } else {
-                        ControlDivider()
-                        Box {
-                            SelectChip(
-                                runtimeModeLabel(settings.runtimeMode), icon = runtimeModeIcon(settings.runtimeMode), description = "Access",
-                                enabled = locked == null, open = menu == Picker.ACCESS,
-                            ) { menu = Picker.ACCESS }
-                            AccessMenu(menu == Picker.ACCESS, server, settings, onRuntimeMode) { menu = null }
-                        }
-                        if (onTogglePlan != null) PlanToggle(settings.interactionMode == "plan", locked == null, onTogglePlan)
-                    }
-                }
-                if (compact) {
+                    // Access always shows as its own chip, the mode's glyph, with the name when the strip has room.
+                    ControlDivider()
                     Box {
-                        IconButton(Icons.Ellipsis, "More composer controls", enabled = locked == null, size = 16.dp, box = 32.dp) { menu = Picker.ACCESS }
-                        Menu(menu == Picker.ACCESS, { menu = null }, side = MenuSide.ABOVE, alignEnd = true, minWidth = 260.dp) {
-                            if (onTogglePlan != null) {
-                                MenuLabel("Mode")
-                                MenuItem("Chat", selected = settings.interactionMode != "plan") { menu = null; if (settings.interactionMode == "plan") onTogglePlan() }
-                                MenuItem("Plan", selected = settings.interactionMode == "plan") { menu = null; if (settings.interactionMode != "plan") onTogglePlan() }
-                                MenuSeparator()
-                            }
-                            AccessItems(server, settings, plain = true) { mode -> menu = null; onRuntimeMode(mode) }
-                        }
+                        SelectChip(
+                            runtimeModeLabel(settings.runtimeMode), icon = runtimeModeIcon(settings.runtimeMode), description = "Access: ${runtimeModeLabel(settings.runtimeMode)}",
+                            enabled = locked == null, open = menu == Picker.ACCESS, showLabel = !compact,
+                        ) { menu = Picker.ACCESS }
+                        AccessMenu(menu == Picker.ACCESS, server, settings, onRuntimeMode) { menu = null }
                     }
+                    if (onTogglePlan != null) PlanToggle(settings.interactionMode == "plan", locked == null, onTogglePlan)
                 }
                 // CandyWrapper `ComposerLogic.primaryAction`: the check while editing a queued message, Stop on an
                 // empty prompt during a run, else what Send does during the run: queue, or steer when that is the default.

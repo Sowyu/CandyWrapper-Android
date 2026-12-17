@@ -15,6 +15,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.anikodev.candywrapper.core.composer.ContextReferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,11 +65,11 @@ class ComposerChipTest {
     }
 
     @Test
-    fun anImageAloneGetsNoChip() {
+    fun anImageOnAnEmptyPromptStillGetsItsChip() {
         text = ""
         show()
         compose.runOnIdle { files += png; caret.insertChips(listOf(png)) }
         compose.waitForIdle()
-        assertEquals("", text)
+        assertTrue(text.startsWith("![") && "t3-context://v1/image/" in text)
     }
 }

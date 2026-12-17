@@ -178,7 +178,7 @@ fun latestDiff(items: List<TimelineItem>): DiffTotals? {
 
 /**
  * Redesign's header pill (DitherHeaderPillView), adapted to a phone that has no tab band: one slim
- * frosted pill at the header's right holding the thread's cost at API prices, the agent image
+ * row, without the Mac's frosted fill (the user on the phone, 2026-12-17), at the header's right holding the thread's cost at API prices, the agent image
  * gallery's toggle, the last run's diff totals, which open the diff, and the thread's ⋯ actions. The
  * cost and the gallery come from [LocalHeaderExtras]; the Mac's terminal and right panel controls
  * have no panel here.
@@ -200,9 +200,8 @@ fun HeaderPill(
     actions: @Composable () -> Unit,
 ) {
     val c = Candy.colors
-    val shape = RoundedCornerShape(Radius.md)
     Row(
-        Modifier.padding(end = 8.dp).height(36.dp).floating(shape).padding(horizontal = 2.dp),
+        Modifier.padding(end = 4.dp).height(36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         view.cost?.takeIf { it.shows }?.let { cost -> CostFigure(cost) { extras?.extras?.costOpened() } }

@@ -652,7 +652,7 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
         LazyColumn(
             // Rows fade out just above the composer instead of being cut at its edge; the last 8 dp
             // of the fade sits under the composer's rounded top.
-            Modifier.fillMaxSize().bottomFade(TimelineEndFade, lift = (bottomInset - 8.dp).coerceAtLeast(0.dp)),
+            Modifier.fillMaxSize().bottomFade(TimelineEndFade, lift = (bottomInset - 8.dp).coerceAtLeast(0.dp), top = 24.dp),
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 16.dp + bottomInset),

@@ -379,7 +379,7 @@ fun TopBar(
 ) {
     val c = Candy.colors
     Column(Modifier.fillMaxWidth().page().windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (c.redesign) 44.dp else 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
                 onBack != null -> IconButton(Icons.ChevronLeft, "Back", tint = c.foreground, size = 20.dp, onClick = onBack)
                 leading != null -> leading()
@@ -884,15 +884,20 @@ val ScreenPadding = PaddingValues(horizontal = 16.dp)
 
 /**
  * Content fades out over [fade] instead of being cut, ending [lift] above the bottom edge, where a
- * footer or the composer sits over it. The offscreen layer redraws only when the content does.
+ * footer or the composer sits over it, and over [top] at the top edge under a header. The offscreen
+ * layer redraws only when the content does.
  */
-fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp): Modifier = this
+fun Modifier.bottomFade(fade: Dp, lift: Dp = 0.dp, top: Dp = 0.dp): Modifier = this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
         val end = size.height - lift.toPx()
         drawRect(
             androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = end - fade.toPx(), endY = end),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        if (top > 0.dp) drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = top.toPx()),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
