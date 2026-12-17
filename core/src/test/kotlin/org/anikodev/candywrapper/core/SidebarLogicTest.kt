@@ -466,4 +466,15 @@ class SidebarLogicTest {
         assertEquals(listOf("local:b"), SidebarModel.visibleShelf(sections.working, expanded = false, openKey = "local:b").map { it.key })
         assertEquals(2, SidebarModel.visibleShelf(sections.working, expanded = true, openKey = null).size)
     }
+
+    @Test
+    fun backgroundAlertsComeFromPillChangesOnly() {
+        fun t(id: String, pill: StatusPill) = ThreadSummary(id, "p", id, pill, false, 1, null, 0, 0, 0, envId = "e")
+        val before = mapOf("e:a" to StatusPill.WORKING, "e:b" to StatusPill.WORKING, "e:c" to StatusPill.WORKING, "e:d" to StatusPill.READY, "e:f" to StatusPill.APPROVAL)
+        val alerts = org.anikodev.candywrapper.core.sidebar.ThreadAlerts.between(before, listOf(
+            t("a", StatusPill.READY), t("b", StatusPill.LIMITED), t("c", StatusPill.INPUT),
+            t("d", StatusPill.READY), t("f", StatusPill.APPROVAL), t("new", StatusPill.APPROVAL),
+        ))
+        assertEquals(listOf("a" to "Finished", "b" to "Usage limit reached", "c" to "Has a question for you"), alerts.map { it.thread.id to it.title })
+    }
 }
