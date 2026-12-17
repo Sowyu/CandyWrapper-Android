@@ -10,6 +10,7 @@ import org.anikodev.candywrapper.core.model.DirectRoute
 import org.anikodev.candywrapper.core.model.EnvironmentKind
 import org.anikodev.candywrapper.core.model.ProjectIconOverride
 import org.anikodev.candywrapper.core.model.ProjectSummary
+import org.anikodev.candywrapper.core.model.PullRequestBadge
 import org.anikodev.candywrapper.core.model.SavedEnvironment
 import org.anikodev.candywrapper.core.model.StatusPill
 import org.anikodev.candywrapper.core.model.ThreadSummary
@@ -38,14 +39,14 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE env (id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, http_base TEXT NOT NULL, ws_base TEXT NOT NULL, direct_routes TEXT, added_at INTEGER NOT NULL, shell_sequence INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE project (env_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, workspace_root TEXT NOT NULL, repo_key TEXT, repo_name TEXT, repo_short_name TEXT, updated_at INTEGER NOT NULL DEFAULT 0, favicon_path TEXT, icon_kind TEXT, icon_text TEXT, icon_color TEXT, PRIMARY KEY (env_id, id)) WITHOUT ROWID")
-        db.execSQL("CREATE TABLE thread (env_id TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, title TEXT NOT NULL, pill TEXT NOT NULL, unread INTEGER NOT NULL, section INTEGER NOT NULL, order_key TEXT, sort_time INTEGER NOT NULL, activity_at INTEGER NOT NULL, working_since INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, visited_at INTEGER NOT NULL DEFAULT 0, snoozed_until INTEGER NOT NULL DEFAULT 0, woke_at INTEGER NOT NULL DEFAULT 0, branch TEXT, provider_instance_id TEXT, return_time INTEGER NOT NULL DEFAULT 0, send_time INTEGER NOT NULL DEFAULT 0, limit_run_id TEXT, limit_reset_at TEXT, limit_flags INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (env_id, id)) WITHOUT ROWID")
+        db.execSQL("CREATE TABLE thread (env_id TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, title TEXT NOT NULL, pill TEXT NOT NULL, unread INTEGER NOT NULL, section INTEGER NOT NULL, order_key TEXT, sort_time INTEGER NOT NULL, activity_at INTEGER NOT NULL, working_since INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0, visited_at INTEGER NOT NULL DEFAULT 0, snoozed_until INTEGER NOT NULL DEFAULT 0, woke_at INTEGER NOT NULL DEFAULT 0, branch TEXT, provider_instance_id TEXT, return_time INTEGER NOT NULL DEFAULT 0, send_time INTEGER NOT NULL DEFAULT 0, limit_run_id TEXT, limit_reset_at TEXT, limit_flags INTEGER NOT NULL DEFAULT 0, pr_number INTEGER NOT NULL DEFAULT 0, pr_url TEXT, pr_state TEXT, pr_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (env_id, id)) WITHOUT ROWID")
         db.execSQL("CREATE TABLE thread_cache (env_id TEXT NOT NULL, thread_id TEXT NOT NULL, data BLOB NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (env_id, thread_id)) WITHOUT ROWID")
         db.execSQL("CREATE TABLE secret (name TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID")
         db.execSQL("CREATE TABLE ui (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion in 1..5) {
+        if (oldVersion in 1..6) {
             if (oldVersion < 3) upgradeTo3(db, oldVersion)
             // Version 4 keeps the Working shelf's sort times; the next snapshot fills them.
             if (oldVersion < 4) for (c in listOf("return_time INTEGER NOT NULL DEFAULT 0", "send_time INTEGER NOT NULL DEFAULT 0")) db.execSQL("ALTER TABLE thread ADD COLUMN $c")
@@ -53,6 +54,8 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
             if (oldVersion < 5) for (c in listOf("favicon_path TEXT", "icon_kind TEXT", "icon_text TEXT", "icon_color TEXT")) db.execSQL("ALTER TABLE project ADD COLUMN $c")
             // Version 6 keeps the usage-limit recovery facts.
             if (oldVersion < 6) for (c in listOf("limit_run_id TEXT", "limit_reset_at TEXT", "limit_flags INTEGER NOT NULL DEFAULT 0")) db.execSQL("ALTER TABLE thread ADD COLUMN $c")
+            // Version 7 keeps the thread's pull request badge.
+            if (oldVersion < 7) for (c in listOf("pr_number INTEGER NOT NULL DEFAULT 0", "pr_url TEXT", "pr_state TEXT", "pr_count INTEGER NOT NULL DEFAULT 0")) db.execSQL("ALTER TABLE thread ADD COLUMN $c")
             db.execSQL("UPDATE env SET shell_sequence = 0")
             return
         }
@@ -120,7 +123,7 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
             }
         }
         val threads = db.rawQuery(
-            "SELECT id, project_id, title, pill, unread, section, order_key, sort_time, activity_at, working_since, updated_at, visited_at, snoozed_until, woke_at, branch, provider_instance_id, return_time, send_time, limit_run_id, limit_reset_at, limit_flags FROM thread WHERE env_id = ?", arrayOf(envId),
+            "SELECT id, project_id, title, pill, unread, section, order_key, sort_time, activity_at, working_since, updated_at, visited_at, snoozed_until, woke_at, branch, provider_instance_id, return_time, send_time, limit_run_id, limit_reset_at, limit_flags, pr_number, pr_url, pr_state, pr_count FROM thread WHERE env_id = ?", arrayOf(envId),
         ).use { c ->
             buildList {
                 while (c.moveToNext()) add(ThreadSummary(
@@ -132,6 +135,7 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
                     snoozedUntil = c.getLong(12), wokeAt = c.getLong(13), branch = c.getString(14), providerInstanceId = c.getString(15),
                     returnTime = c.getLong(16), sendTime = c.getLong(17),
                     limit = c.getString(18)?.let { run -> c.getInt(20).let { f -> UsageLimit(run, c.getString(19), f and 1 != 0, f and 2 != 0) } },
+                    pullRequest = c.getString(22)?.let { url -> PullRequestBadge(c.getInt(21), url, c.getString(23), c.getInt(24)) },
                 ))
             }
         }
@@ -159,6 +163,7 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
             put("return_time", t.returnTime); put("send_time", t.sendTime)
             put("limit_run_id", t.limit?.runId); put("limit_reset_at", t.limit?.resetAt)
             put("limit_flags", t.limit?.let { (if (it.canSchedule) 1 else 0) or (if (it.autoResume) 2 else 0) } ?: 0)
+            put("pr_number", t.pullRequest?.number ?: 0); put("pr_url", t.pullRequest?.url); put("pr_state", t.pullRequest?.state); put("pr_count", t.pullRequest?.count ?: 0)
         }, SQLiteDatabase.CONFLICT_REPLACE)
         update("env", ContentValues().apply { put("shell_sequence", write.sequence) }, "id = ?", arrayOf(envId))
     }
@@ -218,7 +223,7 @@ class CacheDb(context: Context) : SQLiteOpenHelper(context, "cache.db", null, VE
     }
 
     private companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val THREADS_KEPT = 40
         val ROUTES = ListSerializer(DirectRoute.serializer())
     }

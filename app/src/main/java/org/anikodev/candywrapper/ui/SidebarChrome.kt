@@ -28,11 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.anikodev.candywrapper.core.model.EnvironmentKind
+import org.anikodev.candywrapper.core.model.PullRequestBadge
 import org.anikodev.candywrapper.core.model.StatusPill
 import org.anikodev.candywrapper.core.model.ThreadListModel
 import org.anikodev.candywrapper.core.model.ThreadSummary
@@ -310,5 +312,38 @@ fun SidebarFooter(archivedOpen: Boolean, actions: SidebarActions, undo: UndoNoti
             }
             IconButton(Icons.Activity, "Timing", tint = c.sidebarMutedForeground, size = 16.dp, box = 36.dp, onClick = actions.timing)
         }
+    }
+}
+
+/** T3's pull request state tones: open green, draft muted, merged violet, closed red; muted before the host reports. */
+@Composable
+fun pullRequestTone(state: String?): Color {
+    val c = Candy.colors
+    return when (state) {
+        "open" -> c.successForeground
+        "merged" -> Color(0xFF8B5CF6)
+        "closed" -> c.errorForeground
+        else -> c.mutedForeground
+    }
+}
+
+/**
+ * The thread's pull request badge (`ThreadPullRequestBadge`): the icon in the state's tone and the
+ * number, or "+N" for several links. A tap opens the pull request on the host.
+ */
+@Composable
+fun PullRequestChip(pr: PullRequestBadge, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 12.dp) {
+    val uri = LocalUriHandler.current
+    val tone = pullRequestTone(pr.state)
+    Row(
+        modifier.clip(RoundedCornerShape(Radius.sm))
+            .clickable(role = Role.Button, onClickLabel = "Open ${pr.label}") { runCatching { uri.openUri(pr.url) } }
+            .semantics { contentDescription = pr.label + if (pr.count > 1) ", ${pr.count} linked" else "" }
+            .padding(horizontal = 3.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(Icons.GitPullRequest, tone, size)
+        Txt(if (pr.count > 1) "+${pr.count}" else "#${pr.number}", if (size > 12.dp) CandyType.sm else CandyType.xxs, tone, maxLines = 1)
     }
 }

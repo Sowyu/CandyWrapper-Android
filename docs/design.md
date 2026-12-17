@@ -42,7 +42,8 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Project grouping follows the grouping setting, and scratch projects share "No project" | Always by repository; scratch projects keep their own title | The setting is per desktop client; the scratch root comes from a config the cache does not keep |
 | Sections follow the server's capabilities | Sections follow the thread's fields; only the actions check capabilities | The capabilities arrive with `server.getConfig`, after a cold start has drawn the list from the cache |
 | A remote thread shows a machine icon with a tooltip | With All machines each card names its machine | No tooltips on touch |
-| The draft block, pull request and terminal badges on cards | Not built | They need data the shell does not carry here |
+| The draft block and terminal badges on cards | Not built | They need data the shell does not carry here |
+| The pull request badge opens the thread's pull request panel, a stack or several links open a list | The badge opens the current pull request in the browser; several links show "+N" and open the current one | There is no pull request panel here yet |
 | The Working section setting syncs with the desktop client settings | Settings > Sidebar > Working section, stored on the phone, off by default as in T3 and CandyWrapper | Client settings live in each client |
 | The expanded image preview dims the page | A black full-screen viewer with pinch zoom, swipe down to close, Save and Share | A phone's photo viewer conventions; there is no pointer to zoom with |
 | Stash with a keyboard shortcut; the list restores or deletes | A bookmark button beside attach stashes the draft; it carries the stash's count, and a long press, or a tap with nothing to stash, opens the list. Each row also has Swap, which stashes the draft and restores the prompt in one step | No keyboard on a phone; swap was asked for |

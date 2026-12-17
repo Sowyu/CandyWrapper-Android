@@ -74,6 +74,7 @@ import org.anikodev.candywrapper.AppGraph
 import org.anikodev.candywrapper.core.diff.ItemDetail
 import org.anikodev.candywrapper.core.model.StatusPill
 import org.anikodev.candywrapper.core.model.UsageLimit
+import org.anikodev.candywrapper.core.model.PullRequestBadge
 import org.anikodev.candywrapper.core.sync.Commands
 import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.sync.ConnectionState
@@ -292,6 +293,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 }
             },
             onDiff = { d -> nav.push(Screen.Diff(envId, threadId, d.checkpointId, d.title)) },
+            pullRequest = summary?.pullRequest,
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
                 MenuItem("Refresh", Icons.RefreshCw, detail = "Subscribe again from the last event seen") { close(); thread.resubscribe() }
@@ -438,6 +440,7 @@ fun ThreadView(
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
     menuOpen: Boolean = false,
     onDiff: (DiffTotals) -> Unit = {},
+    pullRequest: PullRequestBadge? = null,
     bottom: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Candy.colors
@@ -459,6 +462,7 @@ fun ThreadView(
                     Menu(actions, { actions = false }, alignEnd = true, minWidth = 220.dp) { menu { actions = false } }
                 }
             }
+            pullRequest?.let { PullRequestChip(it, Modifier.padding(end = 4.dp), size = 16.dp) }
             if (c.redesign) {
                 val diff = remember(state.items) { latestDiff(state.items) }
                 HeaderPill(diff, onDiff, actionsButton)

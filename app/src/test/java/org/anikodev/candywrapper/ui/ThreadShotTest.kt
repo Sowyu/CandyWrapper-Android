@@ -24,12 +24,13 @@ class ThreadShotTest {
         fun ThreadScreenFixture(
             state: ThreadSession.State = ThreadFixtures.state,
             host: TimelineHost = ThreadFixtures.host(),
+            pullRequest: org.anikodev.candywrapper.core.model.PullRequestBadge? = null,
             bottom: @Composable () -> Unit = { ThreadComposer() },
         ) {
             ThreadView(
                 title = state.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
                 state = state, host = host, workingSince = Fixtures.NOW - 4 * 60_000, working = false,
-                onLoadOlder = {},
+                onLoadOlder = {}, pullRequest = pullRequest,
             ) { bottom() }
         }
 
@@ -60,7 +61,8 @@ class ThreadShotTest {
     @Test fun threadDark() = thread(true)
 
     private fun planFollowUp(dark: Boolean) = shot("plan-follow-up-phone", dark) {
-        ThreadScreenFixture(ThreadFixtures.planState, ThreadFixtures.planHost())
+        ThreadScreenFixture(ThreadFixtures.planState, ThreadFixtures.planHost(),
+            pullRequest = org.anikodev.candywrapper.core.model.PullRequestBadge(482, "https://github.com/o/r/pull/482", "draft"))
     }
     @Test fun planFollowUpLight() = planFollowUp(false)
     @Test fun planFollowUpDark() = planFollowUp(true)
