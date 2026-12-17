@@ -65,6 +65,16 @@ class ThreadShotTest {
     @Test fun planFollowUpLight() = planFollowUp(false)
     @Test fun planFollowUpDark() = planFollowUp(true)
 
+    private fun limited(dark: Boolean) = shot("usage-limit-held-queue-phone", dark) {
+        Thread {
+            UsageLimitBanner(org.anikodev.candywrapper.core.model.UsageLimit("run1", "2099-01-01T18:00:00Z", canSchedule = true, autoResume = false), enabled = true) {}
+            QueuedList(ThreadFixtures.queued, canSteer = false, onSteer = {}, onCancel = {}, onResume = {})
+            ThreadComposer(tray = true)
+        }
+    }
+    @Test fun limitedLight() = limited(false)
+    @Test fun limitedDark() = limited(true)
+
     private fun approval(dark: Boolean) = shot("approval-phone", dark) {
         Thread {
             ApprovalPanel(ThreadFixtures.approval, busy = false) {}

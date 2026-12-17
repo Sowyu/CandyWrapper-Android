@@ -224,14 +224,16 @@ private fun OptionRow(number: Int, label: String, description: String, chosen: B
 
 /** Messages waiting behind the active run (29-queued-messages): "Queued N", each with Steer and remove. */
 @Composable
-fun QueuedList(queued: List<QueuedMessage>, canSteer: Boolean, onSteer: (String) -> Unit, onCancel: (String) -> Unit) {
+fun QueuedList(queued: List<QueuedMessage>, canSteer: Boolean, onSteer: (String) -> Unit, onCancel: (String) -> Unit, onResume: (() -> Unit)? = null) {
     val c = Candy.colors
     var open by remember { mutableStateOf(true) }
     ComposerTray(Modifier) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Collapse" else "Expand") { open = !open }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.ListTodo, c.mutedForeground, 15.dp)
             Box(Modifier.width(10.dp))
-            Txt("Queued", CandyType.sm, c.mutedForeground, modifier = Modifier.weight(1f))
+            // Stop holds the queue; Resume releases it (`queue.resume`, QueuedRunsControl.tsx).
+            Txt(if (onResume != null) "Queued · paused" else "Queued", CandyType.sm, c.mutedForeground, modifier = Modifier.weight(1f))
+            if (onResume != null) CButton("Resume", kind = ButtonKind.GHOST, size = ButtonSize.XS, icon = Icons.Play, onClick = onResume)
             Txt("${queued.size}", CandyType.xs, c.mutedForeground, modifier = Modifier.padding(end = 8.dp))
             Icon(if (open) Icons.ChevronDown else Icons.ChevronUp, c.mutedForeground, 14.dp, Modifier.padding(end = 6.dp))
         }

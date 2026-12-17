@@ -73,6 +73,7 @@ import kotlinx.coroutines.launch
 import org.anikodev.candywrapper.AppGraph
 import org.anikodev.candywrapper.core.diff.ItemDetail
 import org.anikodev.candywrapper.core.model.StatusPill
+import org.anikodev.candywrapper.core.model.UsageLimit
 import org.anikodev.candywrapper.core.sync.Commands
 import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.sync.ConnectionState
@@ -319,6 +320,11 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     onClose = { stashOpen = false },
                 )
             }
+            summary?.limit?.let { limit ->
+                UsageLimitBanner(limit, enabled = live && busy == null) { on ->
+                    act(null) { session.dispatch(Commands.limitRecovery(threadId, limit.runId, limit.resetAt ?: return@act, on)) }
+                }
+            }
             when {
                 pending != null && pending.isQuestion -> QuestionPanel(pending, busy != null || !live,
                     onAnswer = { answers -> act(null) { thread.answer(pending.requestId, answers) } },
@@ -326,7 +332,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 pending != null -> ApprovalPanel(pending, busy != null || !live) { decision -> act(null) { thread.approve(pending.requestId, decision) } }
                 state.queued.isNotEmpty() -> QueuedList(state.queued, canSteer = state.stoppableRunId != null,
                     onSteer = { runId -> act(null) { thread.steerQueued(runId) } },
-                    onCancel = { runId -> act(null) { thread.cancelQueued(runId) } })
+                    onCancel = { runId -> act(null) { thread.cancelQueued(runId) } },
+                    onResume = if (state.queueHeld && live) ({ act(null) { thread.resumeQueue() } }) else null)
             }
             Composer(
                 text = draft, onText = { draft = it },
@@ -386,6 +393,29 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
         }
         viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
     } }
+}
+
+/**
+ * T3's `UsageLimitRecoveryBanner`: when the limit resets, and the auto-resume switch while it can
+ * still be scheduled. The copy changes once, at the reset, so it waits for that moment instead of ticking.
+ */
+@Composable
+fun UsageLimitBanner(limit: UsageLimit, enabled: Boolean, onAutoResume: (Boolean) -> Unit) {
+    var now by remember(limit) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(limit, now) {
+        val wait = limit.resetAtMs - now
+        if (wait > 0) { delay(wait + 50); now = System.currentTimeMillis() }
+    }
+    val action = when {
+        !limit.canSchedule || limit.resetAtMs <= now -> null
+        limit.autoResume -> "Cancel auto-resume"
+        else -> "Resume at reset"
+    }
+    Alert(
+        limit.description(now, ::clockTime), NoticeTone.WARNING, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        title = "Usage limit reached",
+        action = action?.takeIf { enabled }, onAction = { onAutoResume(!limit.autoResume) },
+    )
 }
 
 /**
