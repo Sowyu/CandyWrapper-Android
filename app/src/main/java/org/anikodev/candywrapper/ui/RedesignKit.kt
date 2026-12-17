@@ -1,7 +1,7 @@
 package org.anikodev.candywrapper.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -67,47 +67,51 @@ fun Modifier.floating(shape: Shape, tint: Color = Candy.colors.paneTint()): Modi
 }
 
 /**
- * Capy's 3x3 dot grid. [sweep] is the working mark (3dp dots 2dp apart): each second of the shared
- * ticker sends one light across it from the top left over 600 ms, then it rests, so it steps with
- * "Working for" and stops when that does. [wave] is the waiting mark (2dp dots on a 3.5dp pitch);
- * at rest both hold still at half strength.
+ * The Mac's DotGridSpinnerView, after Capy's: a 3 x 3 grid of 3 dp dots 2 dp apart. While [running], a light
+ * sweeps across it diagonally every 1.2 s, each dot keyframing 0.25, 1, 0.25, 0.25 at 0, 0.25, 0.55 and 1 of
+ * the period, offset by its diagonal; at rest every dot holds 0.5. [small] draws 2 dp dots for tight spots.
  */
 @Composable
 fun DotGrid(color: Color, modifier: Modifier = Modifier, running: Boolean = true, small: Boolean = false) {
-    val phase = remember { Animatable(1f) }
-    if (running) {
-        val tick = rememberSecondTick()
-        LaunchedEffect(tick) {
-            phase.snapTo(0f)
-            phase.animateTo(1f, tween(600, easing = LinearEasing))
-        }
+    // The Mac holds the grid still under Reduce Motion; Android's is "Remove animations" (animator scale 0). The
+    // Robolectric shots hold it too, since an endless animation never lets a Compose test go idle.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val still = remember {
+        android.os.Build.FINGERPRINT == "robolectric" ||
+            android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
+    // ponytail: animates every frame while shown, as the Mac's Core Animation sweep does; stops when not running
+    val t = if (running && !still) {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "dotGrid")
+        transition.animateFloat(
+            0f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(1200, easing = LinearEasing)),
+            label = "sweep",
+        )
+    } else null
     val dot = if (small) 2.dp else 3.dp
     val pitch = if (small) 3.5.dp else 5.dp
     Canvas(modifier.size(16.dp)) {
         val d = dot.toPx()
         val p = pitch.toPx()
         val side = 2 * p + d
-        val x0 = (size.width - side) / 2
-        val y0 = (size.height - side) / 2
-        val t = phase.value
+        val x0 = ((size.width - side) / 2)
+        val y0 = ((size.height - side) / 2)
+        val phase = t?.value
         for (i in 0 until 9) {
             val col = i % 3
             val row = i / 3
-            // The light reaches each diagonal in turn: 0 at the top left to 4 at the bottom right.
-            val step = (col + row) / 4f
-            val alpha = if (!running || t >= 1f) 0.5f else {
-                val local = t - step * 0.6f
-                when {
-                    local < 0f -> 0.25f
-                    local < 0.2f -> 0.25f + 0.75f * (local / 0.2f)
-                    local < 0.4f -> 1f - 0.75f * ((local - 0.2f) / 0.2f)
-                    else -> 0.25f
-                }
-            }
+            val alpha = if (phase == null) 0.5f else sweepAlpha(((phase - (col + row) / 4f) % 1f + 1f) % 1f)
             drawRoundRect(color.copy(alpha = color.alpha * alpha), Offset(x0 + col * p, y0 + row * p), Size(d, d), CornerRadius(d / 2))
         }
     }
+}
+
+/** The Mac's keyframes: 0.25 at 0, 1 at 0.25, 0.25 at 0.55, holding to 1. */
+private fun sweepAlpha(u: Float): Float = when {
+    u < 0.25f -> 0.25f + 0.75f * (u / 0.25f)
+    u < 0.55f -> 1f - 0.75f * ((u - 0.25f) / 0.3f)
+    else -> 0.25f
 }
 
 /**

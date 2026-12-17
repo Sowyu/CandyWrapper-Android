@@ -810,17 +810,15 @@ private fun CapyRow(info: RowInfo, now: Long, inSection: Boolean, menuOpen: Bool
                     if (t.section == 0 && !inSection) Icon(Icons.Pin, c.mutedForeground.copy(alpha = 0.65f), 12.dp, Modifier.padding(start = 6.dp), description = "Pinned")
                     when (top) {
                         null -> if (!inSection) Txt(relativeTime(t.activityAt, now), tnum, c.secondaryLabel, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-                        // Both say what they are: the moving blue grid and "Working 3s", or a still clock and "Waiting 2m"
-                        // for a run that only waits on subagents or background work. Two grids that differ by size read as noise.
-                        TopStatus.WORKING -> Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            DotGrid(c.info, Modifier.size(14.dp), running = true)
-                            if (t.workingSince > 0) TickingText(t.workingSince, ::duration, tnum, c.info, prefix = "Working ", roll = true)
-                            else Txt("Working", tnum, c.info, maxLines = 1)
-                        }
-                        TopStatus.WAITING -> Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Clock, c.secondaryLabel, 12.dp)
-                            if (t.waitingSince > 0) TickingText(t.waitingSince, ::duration, tnum, c.secondaryLabel, prefix = "Waiting ", roll = true)
-                            else Txt("Waiting", tnum, c.secondaryLabel, maxLines = 1)
+                        // The Mac's row (SidebarRowViews): the sweeping grid, amber while working and in the foreground colour
+                        // while waiting, with a muted timer; the word stays so the two read apart.
+                        TopStatus.WORKING, TopStatus.WAITING -> Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val working = top == TopStatus.WORKING
+                            val since = if (working) t.workingSince else t.waitingSince
+                            val word = if (working) "Working" else "Waiting"
+                            if (since > 0) TickingText(since, ::duration, tnum, c.secondaryLabel, prefix = "$word ", roll = true)
+                            else Txt(word, tnum, c.secondaryLabel, maxLines = 1)
+                            DotGrid(if (working) c.warning else c.foreground, Modifier.size(16.dp), running = true)
                         }
                         else -> {
                             // The Mac's Redesign row (SidebarRowViews.swift statusIcon): an outline glyph before the

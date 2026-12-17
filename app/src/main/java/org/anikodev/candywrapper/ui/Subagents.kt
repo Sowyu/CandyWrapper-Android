@@ -179,7 +179,7 @@ fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when {
-            live.isNotEmpty() -> DotGrid(c.info, Modifier.size(12.dp), running = true, small = true)
+            live.isNotEmpty() -> DotGrid(tint, Modifier.size(14.dp), running = true, small = true)
             strip.rows.any { it.status == SubagentStrip.Status.FAILED } -> Icon(Icons.CircleAlert, c.error, 12.dp)
             else -> Icon(Icons.CircleCheck, c.mutedForeground, 12.dp)
         }
