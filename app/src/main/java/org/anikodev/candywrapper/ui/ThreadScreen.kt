@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -86,6 +87,8 @@ import org.anikodev.candywrapper.core.sync.TimelineRow
 import org.anikodev.candywrapper.core.composer.SlashMenu
 import org.anikodev.candywrapper.core.sync.ToolGroup
 import org.anikodev.candywrapper.core.sync.UploadedAttachment
+import org.anikodev.candywrapper.core.sync.VcsRef
+import org.anikodev.candywrapper.core.sync.WorkspaceChoice
 import org.anikodev.candywrapper.core.timing.Timeline
 
 /** The most images one message takes from the picker; T3's limit is 100, a phone needs fewer. */
@@ -610,6 +613,23 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     var model by remember { mutableStateOf(server.modelForNewThread(null)) }
     var runtimeMode by rememberSaveable { mutableStateOf<String?>(null) }
     var interactionMode by rememberSaveable { mutableStateOf("default") }
+    // Where the thread runs: the checkout as it is unless the user picks a branch or a new worktree.
+    var workspace by remember { mutableStateOf<WorkspaceChoice>(WorkspaceChoice.Local) }
+    var picking by remember { mutableStateOf(false) }
+    var refs by remember { mutableStateOf<List<VcsRef>?>(null) }
+    var refsError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(picking) {
+        val root = project?.workspaceRoot?.ifBlank { null }
+        if (!picking || root == null || refs != null) return@LaunchedEffect
+        refsError = null
+        try {
+            refs = VcsRef.parse(session.request("vcs.listRefs", Commands.listRefs(root)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            refsError = EnvironmentSession.describe(e)
+        }
+    }
     val files = remember { mutableStateListOf<PickedFile>() }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -625,7 +645,7 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     val images = remember(session) { SessionImages(graph.images, session, null) { items, index -> viewing = ViewerState(items, index) } }
 
     ArtEmphasisEffect(ArtEmphasis.HERO)
-    CompositionLocalProvider(LocalImages provides images) { Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
+    CompositionLocalProvider(LocalImages provides images) { Box(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().page().windowInsetsPadding(BottomInsets)) {
         TopBar("New thread", onBack = { nav.pop() }, subtitle = if (live) null else connection.label(), titleLead = project?.let { p -> { ProjectIcon(p, p.title) } })
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,6 +658,12 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
             if (project?.workspaceRoot?.isNotBlank() == true) {
                 Spacer(Modifier.height(6.dp))
                 Txt(project.workspaceRoot, CandyType.monoSmall, c.mutedForeground, maxLines = 2)
+            }
+        }
+        if (project?.workspaceRoot?.isNotBlank() == true) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center) {
+                SelectChip(workspace.label, icon = if (workspace is WorkspaceChoice.Worktree) Icons.FolderPlus else Icons.GitBranch,
+                    description = "Where the thread runs", enabled = live, open = picking, labelMax = 260.dp) { picking = true }
             }
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
@@ -660,10 +686,21 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
                                 val uploaded = uploadAll(context, session, files.toList()) { busy = it }
                                 busy = "Starting"
                                 val threadId = Commands.newId()
-                                session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
-                                session.dispatch(Commands.sendMessage(threadId, text, uploaded,
-                                    titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
-                                Timeline.mark("thread.created", threadId.take(8))
+                                val strategy = workspace.strategy()
+                                if (strategy == null) {
+                                    session.dispatch(Commands.createThread(threadId, projectId, "New thread", m, settings.runtimeMode, settings.interactionMode))
+                                    session.dispatch(Commands.sendMessage(threadId, text, uploaded,
+                                        titleSeed = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80)))
+                                    Timeline.mark("thread.created", threadId.take(8))
+                                } else {
+                                    // A worktree is made before the call returns, so it gets longer than a command.
+                                    busy = if (workspace is WorkspaceChoice.Worktree) "Creating the worktree" else "Starting"
+                                    val start = Timeline.nowMs()
+                                    session.request("orchestration.launchThread",
+                                        Commands.launchThread(threadId, projectId, m, settings.runtimeMode, settings.interactionMode, strategy, text, uploaded),
+                                        timeoutMs = 120_000)
+                                    Timeline.span("thread.launched", start, threadId.take(8))
+                                }
                                 nav.reset(Screen.Main(envId, threadId))
                             } catch (e: CancellationException) {
                                 throw e
@@ -685,6 +722,38 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
             }
         }
     }
+    if (picking) {
+        WorkspaceSheet(refs, refsError, workspace, project?.workspaceRoot.orEmpty(), onDismiss = { picking = false }) { workspace = it; picking = false }
+    }
+    }
     viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
+    }
+}
+
+/**
+ * Where a new thread runs (T3's branch toolbar on a draft): the checkout as it is, the checkout on
+ * another branch, or a new worktree from a branch.
+ */
+@Composable
+fun BoxScope.WorkspaceSheet(refs: List<VcsRef>?, error: String?, choice: WorkspaceChoice, projectRoot: String, onDismiss: () -> Unit, onPick: (WorkspaceChoice) -> Unit) {
+    val c = Candy.colors
+    var worktree by remember { mutableStateOf(choice is WorkspaceChoice.Worktree) }
+    Sheet(onDismiss, "Where the thread runs") {
+        ListRow("Current checkout", icon = Icons.Laptop, detail = "The project folder as it is", selected = choice == WorkspaceChoice.Local) { onPick(WorkspaceChoice.Local) }
+        SwitchRow("New worktree", worktree, detail = "Work on a copy, starting from the branch you pick", icon = Icons.FolderPlus) { worktree = it }
+        GroupLabel(if (worktree) "Start the worktree from" else "Switch the checkout to", Modifier.padding(horizontal = 24.dp))
+        when {
+            error != null -> Txt("Could not list branches: $error", CandyType.sm, c.errorForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            refs == null -> Txt("Loading branches", CandyType.sm, c.mutedForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            refs.isEmpty() -> Txt("No branches. The project may not be a Git repository.", CandyType.sm, c.mutedForeground, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            else -> for (ref in refs) {
+                val pick = if (worktree) WorkspaceChoice.Worktree(ref.name) else WorkspaceChoice.Branch(ref, projectRoot)
+                val detail = listOfNotNull(
+                    "current".takeIf { ref.current }, "default".takeIf { ref.isDefault && !ref.current },
+                    ref.worktreePath?.takeIf { !ref.current && it.trimEnd('/') != projectRoot.trimEnd('/') }?.let { "in $it" },
+                ).joinToString(" · ").ifEmpty { null }
+                ListRow(ref.name, icon = Icons.GitBranch, detail = detail, selected = pick == choice) { onPick(pick) }
+            }
+        }
     }
 }

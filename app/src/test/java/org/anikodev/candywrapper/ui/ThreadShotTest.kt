@@ -77,6 +77,20 @@ class ThreadShotTest {
     @Test fun limitedLight() = limited(false)
     @Test fun limitedDark() = limited(true)
 
+    private fun workspace(dark: Boolean) = shot("new-thread-workspace-phone", dark) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.align(Alignment.BottomCenter)) { NewThreadComposer() }
+            val refs = listOf(
+                org.anikodev.candywrapper.core.sync.VcsRef("main", current = true, isDefault = true, worktreePath = "/repo"),
+                org.anikodev.candywrapper.core.sync.VcsRef("feat/sidebar-v2", current = false, isDefault = false, worktreePath = "/repo/.t3/worktrees/sidebar"),
+                org.anikodev.candywrapper.core.sync.VcsRef("fix/resume", current = false, isDefault = false, worktreePath = null),
+            )
+            WorkspaceSheet(refs, null, org.anikodev.candywrapper.core.sync.WorkspaceChoice.Worktree("main"), "/repo", {}, {})
+        }
+    }
+    @Test fun workspaceLight() = workspace(false)
+    @Test fun workspaceDark() = workspace(true)
+
     private fun approval(dark: Boolean) = shot("approval-phone", dark) {
         Thread {
             ApprovalPanel(ThreadFixtures.approval, busy = false) {}

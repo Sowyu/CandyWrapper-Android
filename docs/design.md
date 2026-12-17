@@ -58,6 +58,7 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | The `/` menu scans the thread's worktree for commands and skills | It scans the project's checkout | The client does not read the thread's worktree path |
 | `/usage-limits` opens the usage panel | Not offered | The server adds it only for clients that ask, and there is no panel here |
 | A "Plan ready" banner over the composer; an empty send implements the plan, a typed one refines it | Implement and Refine buttons on the plan card; Refine opens a field in the card | The composer is shared with other work, and a button says what it sends |
+| The draft's branch toolbar: environment mode, branch picker, worktree base | One "Where the thread runs" chip on the new-thread screen: the current checkout (default), the checkout on another branch, or a new worktree from a branch; local branches only | Remote branches and worktree naming are rare on a phone |
 | The machine switcher (not in T3) | Lists All machines first when there are several, and starts there | The phone reads several computers; T3's sidebar always merges every connected environment |
 
 ## Redesign (Experimental)
