@@ -110,6 +110,57 @@ object DitherArt {
         }
     }
 
+    /** Gradient's cell, in dp: the Mac's 3pt binary cells (DitherArt.gradientUnit). */
+    const val GRADIENT_UNIT_DP = 3f
+
+    /** The share of the panel's height Gradient's cells cover from the top (gradientReach). */
+    const val GRADIENT_REACH = 0.5
+
+    /** Taken off the field before the threshold, so the last rows are plain ground (gradientFloor). */
+    private const val GRADIENT_FLOOR = 0.04
+
+    /** One lobe of the field along the top, at the Mac's frame 0, the still look: centre, width, strength. */
+    private val LOBES = arrayOf(
+        doubleArrayOf(0.06, 0.22, 0.75 + 0.25 * kotlin.math.sin(1.0)),
+        doubleArrayOf(0.4 + 0.16 * kotlin.math.sin(2.0), 0.18, 0.55 + 0.45 * kotlin.math.sin(0.5)),
+        doubleArrayOf(0.84 + 0.1 * kotlin.math.sin(4.0), 0.2, 0.4 + 0.5 * kotlin.math.sin(3.5)),
+    )
+
+    /** The field at [u] across the canvas, 0 to 1 (gradientField at t = 0). */
+    fun gradientField(u: Double): Double {
+        var f = 0.0
+        for ((c, w, a) in LOBES.map { Triple(it[0], it[1], it[2]) }) {
+            val d = (u - c) / w
+            f += a * kotlin.math.exp(-d * d)
+        }
+        return min(1.0, f)
+    }
+
+    /**
+     * Redesign's Gradient, the Mac's only background since 2026-11-27: binary cells in [color] on a
+     * fixed grid across the top of the new-thread page, dense under the top edge and thinning faster than
+     * linear. One ARGB pixel per cell, transparent where the cell is off. The Mac loops it over 12 s;
+     * here it is the still first frame, since nothing repaints while idle.
+     */
+    fun gradient(w: Int, h: Int, color: Int): IntArray {
+        val out = IntArray(w * h)
+        if (w <= 0 || h <= 0) return out
+        val row = DoubleArray(w) { gradientField((it + 0.5) / w) }
+        for (y in 0 until h) {
+            val fall = Math.pow(max(0.0, 1 - (y + 0.5) / h), 1.5)
+            val b = (y and 7) * 8
+            for (x in 0 until w) if (row[x] * fall - GRADIENT_FLOOR > (BAYER[b + (x and 7)] + 0.5) / 64) out[y * w + x] = color
+        }
+        return out
+    }
+
+    /** The cell colour: the accent mixed into the ground, 36% in dark and 24% in light (gradientColor). */
+    fun gradientColor(accent: Int, background: Int, dark: Boolean): Int {
+        val share = if (dark) 0.36 else 0.24
+        fun ch(shift: Int) = channel((background shr shift and 0xff) + ((accent shr shift and 0xff) - (background shr shift and 0xff)) * share)
+        return OPAQUE or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
     private fun channel(v: Double) = v.coerceIn(0.0, 255.0).roundToInt()
     private const val OPAQUE = -0x1000000
 }

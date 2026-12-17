@@ -81,6 +81,7 @@ fun SettingsScreen(graph: AppGraph, nav: Navigator) {
     val steerFollowUps by graph.steerFollowUps.value.collectAsStateWithLifecycle()
     val workingSection by graph.workingSection.value.collectAsStateWithLifecycle()
     val style by graph.redesignStyle.collectAsStateWithLifecycle()
+    val sidebarRight by graph.sidebarRight.value.collectAsStateWithLifecycle()
     val orchestrator by graph.orchestratorStore.config.collectAsStateWithLifecycle()
     val c = Candy.colors
     val photos = rememberRedesignPhotoFlow(graph)
@@ -115,10 +116,13 @@ fun SettingsScreen(graph: AppGraph, nav: Navigator) {
                 GroupLabel("Appearance")
                 AppearanceSettings(
                     theme, style, graph::setTheme,
-                    onRedesign = photos::toggle,
+                    onLook = graph.redesign::set,
                     onAccent = graph.redesignAccent::set,
+                    onBackground = photos::choose,
                     onChoosePhoto = photos::change,
                     onDim = { graph.redesignDim.set(it.toString()) },
+                    sidebarRight = sidebarRight,
+                    onSidebarRight = graph.sidebarRight::set,
                     orchestrator = orchestrator.enabled,
                     onOrchestrator = { on -> graph.orchestratorStore.update { it.copy(enabled = on) } },
                     onOpenOrchestrator = { nav.push(Screen.OrchestratorSettings) },
@@ -221,20 +225,24 @@ private fun ConnectionRow(session: EnvironmentSession, onClick: () -> Unit) {
 }
 
 /**
- * Settings > Appearance: light, dark or the system's, then Redesign (Experimental) and, while it is on,
- * its own options from the Mac's Appearance page: the accent, the photo it dithers and how much an
- * open thread dims it, and the Orchestrator's switch with the way to its page. Each change applies live.
- * Redesign needs a photo, so [onRedesign] goes through [RedesignPhotoFlow] and there is no way to remove it.
+ * Settings > Appearance: light, dark or the system's; the look, Redesign (the default) or T3 classic;
+ * while Redesign shows, its options from the Mac's Redesign page: the accent, the background (Gradient,
+ * or the owner's photo with how much an open thread dims it) and the Orchestrator's switch with the way
+ * to its page; then Sidebar on the right, for either look. Each change applies live. Photo goes through
+ * [RedesignPhotoFlow], so it is never picked without a photo.
  */
 @Composable
 fun AppearanceSettings(
     theme: ThemeChoice,
     style: RedesignStyle,
     onTheme: (ThemeChoice) -> Unit,
-    onRedesign: (Boolean) -> Unit,
+    onLook: (Boolean) -> Unit,
     onAccent: (String) -> Unit,
+    onBackground: (String) -> Unit,
     onChoosePhoto: () -> Unit,
     onDim: (Int) -> Unit,
+    sidebarRight: Boolean = false,
+    onSidebarRight: (Boolean) -> Unit = {},
     orchestrator: Boolean = false,
     onOrchestrator: (Boolean) -> Unit = {},
     onOpenOrchestrator: () -> Unit = {},
@@ -252,13 +260,13 @@ fun AppearanceSettings(
     }
     Spacer(Modifier.height(12.dp))
     Card {
-        SwitchRow(
-            "Redesign (Experimental)", style.on,
-            detail = "Capy's colours, a dithered picture behind threads and new icons, as in CandyWrapper on the Mac.",
-            icon = Icons.FlaskConical, onChange = onRedesign,
-        )
-        if (style.on) {
-            Divider()
+        ListRow("Redesign", icon = Icons.Sparkles, detail = "CandyWrapper's look, as on the Mac", selected = style.on) { onLook(true) }
+        Divider()
+        ListRow("T3 classic", icon = Icons.Monitor, detail = "T3 Code's own look", selected = !style.on) { onLook(false) }
+    }
+    if (style.on) {
+        Spacer(Modifier.height(12.dp))
+        Card {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)) {
                 Txt("Accent color", CandyType.base, c.foreground)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -266,19 +274,24 @@ fun AppearanceSettings(
                 }
             }
             Divider()
+            val photo = style.photo
+            ListRow("Gradient", icon = Icons.Sparkles, detail = "Accent cells over the new thread, plain ground elsewhere", selected = !photo) {
+                onBackground(RedesignStyle.GRADIENT)
+            }
+            Divider()
+            ListRow("Photo", icon = Icons.Image, detail = "Your picture, dithered behind every page", selected = photo) { onBackground(RedesignStyle.PHOTO) }
             val picture = style.picture
-            if (picture == null) {
-                ListRow("Pick a picture for Redesign", icon = Icons.Image, trailing = { Icon(Icons.ChevronRight, c.mutedForeground, 16.dp) }, onClick = onChoosePhoto)
-            } else {
+            if (photo && picture != null) {
+                Divider()
                 ListRow(
                     "Picture", detail = "Dithered behind threads and Settings",
                     leading = { PhotoThumbnail(picture) },
                     trailing = { CButton("Change picture", kind = ButtonKind.SECONDARY, size = ButtonSize.SM, onClick = onChoosePhoto) },
                     onClick = onChoosePhoto,
                 )
+                Divider()
+                DimSlider(style.dim, onDim)
             }
-            Divider()
-            DimSlider(style.dim, onDim)
             Divider()
             SwitchRow(
                 "Experimental Orchestrator features", orchestrator,
@@ -291,6 +304,14 @@ fun AppearanceSettings(
                     trailing = { Icon(Icons.ChevronRight, c.mutedForeground, 16.dp) }, onClick = onOpenOrchestrator)
             }
         }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card {
+        SwitchRow(
+            "Sidebar on the right", sidebarRight,
+            detail = "The sidebar opens from the right edge, and sits on the right on a tablet.",
+            icon = Icons.PanelLeft, onChange = onSidebarRight,
+        )
     }
 }
 
@@ -387,36 +408,36 @@ private fun PhotoThumbnail(picture: String) {
 }
 
 /**
- * Redesign takes the owner's photo. Turning it on without one opens the picker first and only a pick turns
- * it on; a cancel, or a photo that cannot be copied, leaves it off. [open] launches the system picker and
- * [picked] gets the copied photo's id, or null.
+ * Redesign's Photo background needs the owner's photo. Picking Photo without one opens the picker first
+ * and only a pick switches the background; a cancel, or a photo that cannot be copied, keeps Gradient.
+ * [open] launches the system picker and [picked] gets the copied photo's id, or null.
  */
 class RedesignPhotoFlow(
     private val hasPhoto: () -> Boolean,
-    private val setOn: (Boolean) -> Unit,
+    private val setBackground: (String) -> Unit,
     private val setPicture: (String) -> Unit,
 ) {
     var open: () -> Unit = {}
-    // ponytail: lost if Android kills the process behind the picker, then the toggle is tapped again; save it if that shows up.
+    // ponytail: lost if Android kills the process behind the picker, then Photo is tapped again; save it if that shows up.
     private var enabling = false
 
-    fun toggle(on: Boolean) {
-        if (on && !hasPhoto()) { enabling = true; open() } else setOn(on)
+    fun choose(background: String) {
+        if (background == RedesignStyle.PHOTO && !hasPhoto()) { enabling = true; open() } else setBackground(background)
     }
 
     fun change() { enabling = false; open() }
 
     fun picked(id: String?) {
-        if (id != null) { setPicture(id); if (enabling) setOn(true) }
+        if (id != null) { setPicture(id); if (enabling) setBackground(RedesignStyle.PHOTO) }
         enabling = false
     }
 }
 
-/** The picker flow bound to the system photo picker and [graph]'s Redesign settings. Settings and the sidebar banner use it. */
+/** The picker flow bound to the system photo picker and [graph]'s Redesign settings, for Settings > Appearance. */
 @Composable
 fun rememberRedesignPhotoFlow(graph: AppGraph): RedesignPhotoFlow {
     val context = LocalContext.current
-    val flow = remember(graph) { RedesignPhotoFlow({ graph.redesignStyle.value.picture != null }, graph.redesign::set, graph.redesignPicture::set) }
+    val flow = remember(graph) { RedesignPhotoFlow({ graph.redesignStyle.value.picture != null }, graph.redesignBackground::set, graph.redesignPicture::set) }
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) flow.picked(null) else scope.launch { flow.picked(withContext(Dispatchers.IO) { copyPhoto(context, uri) }) }

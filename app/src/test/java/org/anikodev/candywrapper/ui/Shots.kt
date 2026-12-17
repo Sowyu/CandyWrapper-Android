@@ -16,6 +16,6 @@ fun shot(name: String, dark: Boolean, content: @Composable () -> Unit) {
         "src/test/snapshots/$name.${if (dark) "dark" else "light"}.png",
         RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f)),
     ) {
-        CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT) { CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, content = content) }
+        CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = false)) { CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, content = content) }
     }
 }

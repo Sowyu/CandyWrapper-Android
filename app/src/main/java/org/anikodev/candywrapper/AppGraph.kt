@@ -100,15 +100,20 @@ class AppGraph(private val app: Application) {
     /** Light, dark or follow the system; stored with the UI state. */
     val theme: StateFlow<ThemeChoice> = _theme
 
-    /** Settings > Appearance > Redesign (Experimental) and its options, all stored on this phone. Off by default. */
-    val redesign = UiSetting(REDESIGN, false)
+    /**
+     * Settings > Appearance: Redesign, the default look, or T3 classic (off), and Redesign's options, all
+     * stored on this phone. An install that never chose has no row and gets Redesign.
+     */
+    val redesign = UiSetting(REDESIGN, true)
     val redesignAccent = UiValue(REDESIGN_ACCENT)
+    /** [RedesignStyle.GRADIENT] or [RedesignStyle.PHOTO]; unset reads as Gradient, or Photo for an install that had one. */
+    val redesignBackground = UiValue(REDESIGN_BACKGROUND)
     val redesignPicture = UiValue(REDESIGN_PICTURE)
     val redesignDim = UiValue(REDESIGN_DIM)
     /** Redesign's sidebar sections the user folded, project group keys joined by newlines. */
     val redesignFolded = UiValue(REDESIGN_FOLDED)
-    /** The sidebar's "Pick a picture for Redesign" banner was closed. */
-    val redesignPromptDismissed = UiSetting(REDESIGN_PROMPT_DISMISSED, false)
+    /** Settings > Appearance > Sidebar on the right: the drawer, its edge swipe and the tablet split on the right. */
+    val sidebarRight = UiSetting(SIDEBAR_RIGHT, false)
 
     /** Settings > Orchestrator, stored in the app's files (data/OrchestratorStore). Read on the boot thread. */
     val orchestratorStore = org.anikodev.candywrapper.data.OrchestratorStore(app.filesDir, scope)
@@ -169,8 +174,8 @@ class AppGraph(private val app: Application) {
         lastEnvironmentId = db.uiValue(LAST_ENV)
         lastThreadId = db.uiValue(LAST_THREAD)
         _theme.value = db.uiValue(THEME)?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() } ?: ThemeChoice.SYSTEM
-        for (s in listOf(legacySidebar, planMode, steerFollowUps, settledShelf, snoozedShelf, workingSection, workingShelf, redesign, redesignPromptDismissed)) s.load()
-        for (v in listOf(machineScope, projectScope, redesignAccent, redesignPicture, redesignDim, redesignFolded, orchestratorDraft)) v.load()
+        for (s in listOf(legacySidebar, planMode, steerFollowUps, settledShelf, snoozedShelf, workingSection, workingShelf, redesign, sidebarRight)) s.load()
+        for (v in listOf(machineScope, projectScope, redesignAccent, redesignBackground, redesignPicture, redesignDim, redesignFolded, orchestratorDraft)) v.load()
         orchestratorStore.load()
         stash.entries
         environments.restore(envs, shells)
@@ -241,11 +246,13 @@ class AppGraph(private val app: Application) {
 
     /** Redesign's options as one value, read before the first frame so the theme never flashes. */
     val redesignStyle: StateFlow<RedesignStyle> by lazy {
-        combine(redesign.value, redesignAccent.value, redesignPicture.value, redesignDim.value) { on, accent, picture, dim -> styleOf(on, accent, picture, dim) }
-            .stateIn(scope, SharingStarted.Eagerly, styleOf(redesign.value.value, redesignAccent.value.value, redesignPicture.value.value, redesignDim.value.value))
+        combine(redesign.value, redesignAccent.value, redesignPicture.value, redesignDim.value, redesignBackground.value) { on, accent, picture, dim, bg ->
+            RedesignStyle.stored(on, accent, picture, dim, bg)
+        }.stateIn(
+            scope, SharingStarted.Eagerly,
+            RedesignStyle.stored(redesign.value.value, redesignAccent.value.value, redesignPicture.value.value, redesignDim.value.value, redesignBackground.value.value),
+        )
     }
-
-    private fun styleOf(on: Boolean, accent: String?, picture: String?, dim: String?) = RedesignStyle.stored(on, accent, picture, dim)
 
     /** After a sign-in or sign-out. */
     fun accountChanged() {
@@ -297,7 +304,8 @@ class AppGraph(private val app: Application) {
         private const val REDESIGN_PICTURE = "redesign_picture"
         private const val REDESIGN_DIM = "redesign_dim"
         private const val REDESIGN_FOLDED = "redesign_folded"
-        private const val REDESIGN_PROMPT_DISMISSED = "redesign_prompt_dismissed"
+        private const val REDESIGN_BACKGROUND = "redesign_background"
+        private const val SIDEBAR_RIGHT = "sidebar_right"
         private const val ORCHESTRATOR_DRAFT = "orchestrator_draft"
     }
 }

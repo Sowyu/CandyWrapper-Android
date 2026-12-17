@@ -76,7 +76,7 @@ class OrchestratorSettingsShotTest {
             "src/test/snapshots/redesign/$name.${if (dark) "dark" else "light"}.png",
             RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f)),
         ) {
-            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = true, picture = photo)) {
+            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle()) {
                 CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, LocalArtStore provides store) {
                     AppShell(DrawerState(open = false), sidebar = {}) { ArtEmphasisEffect(ArtEmphasis.SETTINGS); content() }
                 }

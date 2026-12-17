@@ -87,33 +87,50 @@ class DrawerState(open: Boolean) {
     }
 }
 
-/** What the thread header needs from the shell: whether to show the sidebar button, and opening it. */
-class ShellControls(val wide: Boolean, val openSidebar: () -> Unit)
+/** What the thread header needs from the shell: whether to show the sidebar button, which side the sidebar is on, and opening it. */
+class ShellControls(val wide: Boolean, val right: Boolean = false, val openSidebar: () -> Unit)
+
+/** The header's button that opens the phone's sidebar; its glyph faces the side the sidebar is on. */
+@Composable
+fun SidebarButton() {
+    val shell = LocalShell.current
+    IconButton(
+        Icons.PanelLeft, "Open the sidebar", tint = Candy.colors.foreground,
+        modifier = if (shell.right) Modifier.graphicsLayer { scaleX = -1f } else Modifier, onClick = shell.openSidebar,
+    )
+}
 
 val LocalShell = staticCompositionLocalOf { ShellControls(wide = true) {} }
 
 /**
  * The app frame: T3's sidebar beside the content on a wide window, and on a phone a full-height
- * drawer over it that opens from the header button or a swipe from the left edge.
+ * drawer over it that opens from the header button or a swipe from the left edge. [right] is
+ * Settings > Appearance > Sidebar on the right: the split, the drawer and its edge swipe mirror.
  *
  * The phone sidebar is composed shortly after the first frame, so the cold start pays nothing for
  * it and the first swipe finds it ready. While closed it stays composed but is not placed, so it
  * draws nothing.
  */
 @Composable
-fun AppShell(drawer: DrawerState, sidebar: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun AppShell(drawer: DrawerState, sidebar: @Composable () -> Unit, right: Boolean = false, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Candy.colors.background)) {
         val wide = maxWidth >= WideBreakpoint
         if (wide) {
             CompositionProvidesShell(ShellControls(wide = true) {}) {
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(SidebarWidth).fillMaxHeight()) { sidebar() }
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(Candy.colors.sidebarBorder))
+                    if (!right) {
+                        Box(Modifier.width(SidebarWidth).fillMaxHeight()) { sidebar() }
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(Candy.colors.sidebarBorder))
+                    }
                     Box(Modifier.weight(1f).fillMaxHeight()) { RedesignPanel { content() } }
+                    if (right) {
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(Candy.colors.sidebarBorder))
+                        Box(Modifier.width(SidebarWidth).fillMaxHeight()) { sidebar() }
+                    }
                 }
             }
         } else {
-            PhoneShell(drawer, maxWidth, sidebar, content)
+            PhoneShell(drawer, maxWidth, right, sidebar, content)
         }
     }
 }
@@ -124,7 +141,7 @@ private fun CompositionProvidesShell(controls: ShellControls, content: @Composab
 }
 
 @Composable
-private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composable () -> Unit, content: @Composable () -> Unit) {
+private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, right: Boolean, sidebar: @Composable () -> Unit, content: @Composable () -> Unit) {
     val c = Candy.colors
     val scope = rememberCoroutineScope()
     // T3's mobile sidebar is `100vw - 12px`; this keeps a strip of the thread to tap closed.
@@ -132,9 +149,11 @@ private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composabl
     val widthPx = with(LocalDensity.current) { panelWidth.toPx() }
     val exclusionHalf = with(LocalDensity.current) { 100.dp.toPx() }
     val edgePx = with(LocalDensity.current) { 24.dp.toPx() }
+    // Toward the open side is positive: rightward for a left drawer, leftward for a right one.
+    val sign = if (right) -1f else 1f
     val drag = rememberDraggableState { delta ->
         drawer.beginDrag()
-        scope.launch { drawer.dragBy(delta, widthPx) }
+        scope.launch { drawer.dragBy(sign * delta, widthPx) }
     }
     val showing by remember { derivedStateOf { drawer.visible } }
     var warm by remember { mutableStateOf(drawer.isOpen) }
@@ -144,16 +163,16 @@ private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composabl
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
-    CompositionProvidesShell(remember(drawer) { ShellControls(wide = false) { scope.launch { drawer.open() } } }) {
+    CompositionProvidesShell(remember(drawer, right) { ShellControls(wide = false, right = right) { scope.launch { drawer.open() } } }) {
         Box(Modifier.fillMaxSize()) {
             // A swipe from the left edge opens the sidebar. The detector watches the content's
             // touches before it does and claims one only once it is a rightward drag from the edge,
             // so taps near the edge still reach the content.
-            Box(Modifier.fillMaxSize().edgeSwipe(edgePx, widthPx, drawer, scope)) { RedesignPanel { content() } }
+            Box(Modifier.fillMaxSize().edgeSwipe(edgePx, widthPx, drawer, scope, right)) { RedesignPanel { content() } }
             // On gesture navigation the system keeps the edge for Back, except the middle 200dp handed to the app here.
             if (!showing) {
                 Box(
-                    Modifier.align(Alignment.CenterStart).width(20.dp).fillMaxHeight()
+                    Modifier.align(if (right) Alignment.CenterEnd else Alignment.CenterStart).width(20.dp).fillMaxHeight()
                         .systemGestureExclusion { coords ->
                             val mid = coords.size.height / 2f
                             Rect(0f, mid - exclusionHalf, coords.size.width.toFloat(), mid + exclusionHalf)
@@ -166,7 +185,7 @@ private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composabl
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = "Close the sidebar") {
                             scope.launch { drawer.close() }
                         }
-                        .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> drawer.settle(v) }),
+                        .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> drawer.settle(sign * v) }),
                 )
             }
             if (warm || showing) {
@@ -175,21 +194,21 @@ private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composabl
                         Box(
                             Modifier.width(panelWidth).fillMaxHeight()
                                 .graphicsLayer {
-                                    translationX = -(1f - drawer.fraction.value) * size.width
+                                    translationX = -sign * (1f - drawer.fraction.value) * size.width
                                     shadowElevation = if (drawer.fraction.value > 0f) 16.dp.toPx() else 0f
                                 }
                                 .background(c.sidebar)
-                                .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> drawer.settle(v) }),
+                                .draggable(drag, Orientation.Horizontal, onDragStopped = { v -> drawer.settle(sign * v) }),
                         ) {
                             // Closed, the panel is composed but not placed: its working labels hold no ticker.
                             androidx.compose.runtime.CompositionLocalProvider(LocalTicking provides showing) { sidebar() }
-                            Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(c.sidebarBorder))
+                            Box(Modifier.align(if (right) Alignment.CenterStart else Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(c.sidebarBorder))
                         }
                     },
                 ) { measurables, constraints ->
                     val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
                     layout(constraints.maxWidth, constraints.maxHeight) {
-                        if (showing) placeables.forEach { it.place(0, 0) }
+                        if (showing) placeables.forEach { it.place(if (right) constraints.maxWidth - it.width else 0, 0) }
                     }
                 }
             }
@@ -198,22 +217,24 @@ private fun PhoneShell(drawer: DrawerState, windowWidth: Dp, sidebar: @Composabl
 }
 
 /**
- * Opens the drawer with a rightward drag that starts within [edgePx] of the left edge while it is
- * closed. It stays attached for the whole gesture: the drawer becoming visible mid-drag must not
+ * Opens the drawer with a drag inward that starts within [edgePx] of its edge, the left one or with
+ * [right] the right one, while it is closed. It stays attached for the whole gesture: the drawer becoming visible mid-drag must not
  * cancel the drag that is opening it.
  */
-private fun Modifier.edgeSwipe(edgePx: Float, widthPx: Float, drawer: DrawerState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
-    pointerInput(edgePx, widthPx, drawer) {
+private fun Modifier.edgeSwipe(edgePx: Float, widthPx: Float, drawer: DrawerState, scope: kotlinx.coroutines.CoroutineScope, right: Boolean): Modifier =
+    pointerInput(edgePx, widthPx, drawer, right) {
+        val sign = if (right) -1f else 1f
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.position.x > edgePx || drawer.visible) return@awaitEachGesture
+            val fromEdge = if (right) size.width - down.position.x else down.position.x
+            if (fromEdge > edgePx || drawer.visible) return@awaitEachGesture
             val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
             var dragging = false
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
                 velocity.addPosition(change.uptimeMillis, change.position)
-                val dx = change.position.x - down.position.x
+                val dx = sign * (change.position.x - down.position.x)
                 val dy = change.position.y - down.position.y
                 if (!dragging) {
                     if (dx > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
@@ -223,11 +244,11 @@ private fun Modifier.edgeSwipe(edgePx: Float, widthPx: Float, drawer: DrawerStat
                     else if (abs(dy) > viewConfiguration.touchSlop || dx < -viewConfiguration.touchSlop) break
                 }
                 if (dragging) {
-                    val step = change.position.x - change.previousPosition.x
+                    val step = sign * (change.position.x - change.previousPosition.x)
                     scope.launch { drawer.dragBy(step, widthPx) }
                     change.consume()
                 }
             }
-            if (dragging) scope.launch { drawer.settle(velocity.calculateVelocity().x) }
+            if (dragging) scope.launch { drawer.settle(sign * velocity.calculateVelocity().x) }
         }
     }
