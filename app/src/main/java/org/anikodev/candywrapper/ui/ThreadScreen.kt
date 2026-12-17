@@ -107,14 +107,22 @@ private const val MAX_IMAGE_BYTES = 10L * 1024 * 1024
 /** T3's `--chat-content-max-width` (46rem): the lane messages and the composer keep to on a wide screen. */
 val ChatLaneWidth = 736.dp
 
-/** Picked images, uploaded on send (protocol.md 5.3). */
+/** Adds picked files to the draft, skipping repeats and past [MAX_PICKS], and puts their chips at the caret. */
+fun attachPicks(context: android.content.Context, uris: List<Uri>, files: MutableList<PickedFile>, caret: ComposerCaret) {
+    val added = uris.mapNotNull { uri ->
+        if (files.size >= MAX_PICKS || files.any { it.uri == uri }) null else describePick(context, uri)?.also { files += it }
+    }
+    caret.insertChips(added)
+}
+
+/** Picked images, uploaded on send (protocol.md 5.3); each carries its chip's id for the message's context. */
 suspend fun uploadAll(context: android.content.Context, session: EnvironmentSession, files: List<PickedFile>, progress: (String) -> Unit): List<UploadedAttachment> =
     files.mapIndexed { i, f ->
         progress(if (files.size == 1) "Uploading ${f.name}" else "Uploading ${i + 1} of ${files.size}")
         val bytes = readPick(context, f)
         if (f.isImage && bytes.size > MAX_IMAGE_BYTES) throw java.io.IOException("${f.name} is over 10 MB, the limit for images.")
         if (bytes.size > MAX_FILE_BYTES) throw java.io.IOException("${f.name} is over 50 MB, the limit for files.")
-        session.upload(f.name, f.mimeType, bytes)
+        session.upload(f.name, f.mimeType, bytes).copy(contextId = f.reference.contextId)
     }
 
 @Composable
@@ -242,10 +250,10 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     fun takeIn(restored: Restored, replace: Boolean) {
         draft = restored.into(draft, replace)
         if (replace) files.clear()
-        for (img in restored.images) if (files.size < MAX_PICKS) files += PickedFile(Uri.fromFile(img.file), img.name, img.mimeType, img.sizeBytes)
+        for (img in restored.images) if (files.size < MAX_PICKS) files += PickedFile(Uri.fromFile(img.file), img.name, img.mimeType, img.sizeBytes, img.draftId ?: java.util.UUID.randomUUID().toString())
     }
 
-    suspend fun draftImages(picked: List<PickedFile>) = picked.map { NewStashImage(it.name, it.mimeType, readPick(context, it)) }
+    suspend fun draftImages(picked: List<PickedFile>) = picked.map { NewStashImage(it.name, it.mimeType, readPick(context, it), it.id) }
 
     fun stashDraft() {
         val text = draft.trim()
@@ -271,12 +279,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
         }
     }
 
-    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris ->
-        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
-    }
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
-    }
+    val caret = remember { ComposerCaret() }
+    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris -> attachPicks(context, uris, files, caret) }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> attachPicks(context, uris, files, caret) }
 
     // Implement and Refine on the plan card, while nothing waits on the user and nothing is sending.
     val planRow = state.actionablePlanId
@@ -448,7 +453,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     busy = busy != null || !live)
             }
             Composer(
-                text = draft, onText = { draft = it },
+                text = draft, onText = { dropUnchipped(draft, it, files); draft = it },
+                caret = caret,
                 settings = settings,
                 server = server,
                 running = state.running,
@@ -465,7 +471,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
                 onVoice = { note, now -> files += note; if (now) send(sendDelivery) },
-                onRemoveFile = { files.remove(it) },
+                onRemoveFile = { files.remove(it); caret.removeChips(it) },
                 onSend = { if (editingRun != null) saveEdit() else send(sendDelivery) },
                 onQueue = if (state.running) ({ send(Delivery.QUEUE) }) else null,
                 onSteer = if (state.running) ({ send(Delivery.STEER) }) else null,
@@ -482,7 +488,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 onStash = ::stashDraft,
                 stashCount = stashed.size,
                 onOpenStash = { stashOpen = !stashOpen },
-                onPaste = { uris -> scope.receivePasted(context, uris, MAX_PICKS - files.size) { if (files.size < MAX_PICKS) files += it } },
+                onPaste = { uris -> scope.receivePasted(context, uris, MAX_PICKS - files.size) { if (files.size < MAX_PICKS) { files += it; caret.insertChips(listOf(it)) } } },
                 // ponytail: the project's checkout, where T3 scans the thread's worktree; read the thread's worktreePath if worktree-only commands go missing
                 workspace = project?.workspaceRoot?.ifBlank { null },
                 canCompact = live && compactable && !state.running && pending == null && summary?.pill != StatusPill.WORKING,
@@ -753,12 +759,9 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     val planMode by graph.planMode.value.collectAsStateWithLifecycle()
     val modeChoice = InteractionModeChoice.resolve(planMode, model?.instanceId?.let(server::provider), interactionMode)
     val settings = ComposerSettings(model, runtimeMode ?: server.defaultRuntimeMode, modeChoice.mode)
-    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris ->
-        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
-    }
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
-    }
+    val caret = remember { ComposerCaret() }
+    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris -> attachPicks(context, uris, files, caret) }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> attachPicks(context, uris, files, caret) }
 
     var viewing by remember { mutableStateOf<ViewerState?>(null) }
     var playing by remember { mutableStateOf<MediaViewerState?>(null) }
@@ -827,13 +830,13 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.widthIn(max = ChatLaneWidth + 24.dp).fillMaxWidth()) {
                 Composer(
-                    text = draft, onText = { draft = it }, settings = settings, server = server,
+                    text = draft, onText = { dropUnchipped(draft, it, files); draft = it }, caret = caret, settings = settings, server = server,
                     running = false, canStop = false, files = files, busy = busy, error = error, connected = live && model != null,
                     onModel = { model = it },
                     onRuntimeMode = { runtimeMode = it },
                     onTogglePlan = if (modeChoice.enabled) ({ interactionMode = if (interactionMode == "plan") "default" else "plan" }) else null,
                     onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onRemoveFile = { files.remove(it) },
+                    onRemoveFile = { files.remove(it); caret.removeChips(it) },
                     onSend = ::startThread,
                     onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
                     onVoice = { note, now -> files += note; if (now) startThread() },
@@ -841,7 +844,7 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
                     onSteer = null,
                     onStop = {},
                     onDismissError = { error = null },
-                    onPaste = { uris -> scope.receivePasted(context, uris, MAX_PICKS - files.size) { if (files.size < MAX_PICKS) files += it } },
+                    onPaste = { uris -> scope.receivePasted(context, uris, MAX_PICKS - files.size) { if (files.size < MAX_PICKS) { files += it; caret.insertChips(listOf(it)) } } },
                     workspace = project?.workspaceRoot?.ifBlank { null },
                     onScanWorkspace = session::refreshWorkspace,
                 )
