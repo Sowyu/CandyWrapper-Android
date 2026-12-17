@@ -58,6 +58,8 @@ data class ThreadSummary(
     val limit: UsageLimit? = null,
     /** The pull request the thread's badge shows. */
     val pullRequest: PullRequestBadge? = null,
+    /** `latestRunCompletedAt` while waiting, for the sidebar's "Waiting 16s" (mobile thread-list-items `timerStartedAt`). */
+    val waitingSince: Long = 0,
 ) {
     /**
      * client-runtime `isThreadWorking`: busy without the user, so the Working shelf takes it. A run
@@ -173,6 +175,7 @@ data class ThreadSummary(
                 runningSubagents = o.long("runningSubagentCount")?.toInt() ?: 0,
                 limit = if (pill == StatusPill.LIMITED) UsageLimit.from(o, completed.takeIf { it > 0 } ?: updatedAt, settled) else null,
                 pullRequest = PullRequestBadge.from(o),
+                waitingSince = if (pill == StatusPill.WAITING) completed else 0,
             )
         }
 

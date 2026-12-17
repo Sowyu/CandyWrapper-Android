@@ -75,7 +75,8 @@ data class Shelves(val snoozed: Boolean = false, val settled: Boolean = false, v
  * T3's sidebar (Sidebar.tsx, the default since the flat redesign): the machine switcher where T3
  * puts its wordmark, the thread header (search, project filter, New thread), then one flat list of
  * every thread across the machine scope: pinned and active threads as cards, then, with Settings >
- * Working section on, the Working shelf of cards, then the Snoozed and Settled shelves as slim rows.
+ * Working section on (the default, as on T3's mobile list), the Working shelf of cards, then the
+ * Snoozed and Settled shelves as slim rows.
  * The shelves sit at the bottom while the list is short. Long press opens a
  * row's actions, since a phone has no hover.
  *
@@ -192,7 +193,7 @@ fun SidebarPanel(
                         }
                         if (s.working.isNotEmpty()) {
                             item(key = "h:working", contentType = "shelf") {
-                                ShelfHeader(if (shelves.working) "Working" else "Working (${s.working.size})", shelves.working, info = false, onToggle = actions.toggleWorking)
+                                ShelfHeader("Working", s.working.size, shelves.working, onToggle = actions.toggleWorking)
                             }
                             // A closed shelf keeps the open thread, so sending folds it in without losing its row.
                             items(working, key = { it.key }, contentType = { if (c.redesign) "capy" else "card" }) { t ->
@@ -202,14 +203,14 @@ fun SidebarPanel(
                         }
                         if (s.snoozed.isNotEmpty()) {
                             item(key = "h:snoozed", contentType = "shelf") {
-                                ShelfHeader(if (shelves.snoozed) "Snoozed" else "Snoozed (${s.snoozed.size})", shelves.snoozed, info = true, onToggle = actions.toggleSnoozed)
+                                ShelfHeader("Snoozed", s.snoozed.size, shelves.snoozed, onToggle = actions.toggleSnoozed)
                             }
                             items(snoozed, key = { it.key }, contentType = { "slim" }) { t ->
                                 SlimRow(row(t), SidebarSection.SNOOZED, now, menuFor == t.key, { actions.openThread(t) }, { menuFor = t.key }) { Menu(t, SidebarSection.SNOOZED) }
                             }
                         }
                         item(key = "h:settled", contentType = "shelf") {
-                            ShelfHeader(if (shelves.settled) "Settled" else "Settled (${s.settled.size})", shelves.settled, info = false, onToggle = actions.toggleSettled)
+                            ShelfHeader("Settled", s.settled.size, shelves.settled, onToggle = actions.toggleSettled)
                         }
                         items(settled, key = { it.key }, contentType = { "slim" }) { t ->
                             SlimRow(row(t), SidebarSection.SETTLED, now, menuFor == t.key, { actions.openThread(t) }, { menuFor = t.key }) { Menu(t, SidebarSection.SETTLED) }
@@ -325,9 +326,11 @@ private fun ScopeMenu(open: Boolean, onDismiss: () -> Unit, groups: List<Sidebar
 private fun machineBadge(g: SidebarProjectGroup): String = g.envIds.size.let { n -> if (n == 1) "1 machine" else "$n machines" }
 
 /**
- * A card row (SidebarThreadRow `variant="card"`, 78px): the project monogram, pin and name with the
- * status or time on the right; the title; then the branch, the machine when tagged, and the
- * provider glyph. A row with nothing for the user recedes (`shouldRecedeSidebarThread`).
+ * A card row, after T3's mobile thread list (thread-list-items `ThreadListRow` with
+ * `MOBILE_DEFAULT_STORED_LAYOUT`): the 20dp project icon and the title, wrapping to two lines, with
+ * the pin and the status or time on the right; under the title the machine when tagged, the running
+ * subagents and the provider glyph. The Android pane's 20dp corners and 12x10 padding. A row with
+ * nothing for the user recedes (`shouldRecedeSidebarThread`).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -344,48 +347,42 @@ private fun CardRow(info: RowInfo, now: Long, menuOpen: Boolean, onClick: () -> 
         pressed || menuOpen -> c.sidebarRowHover.compositeOverSidebar(c)
         else -> Color.Transparent
     }
-    val titleColor = when {
-        recede -> c.secondaryLabel
-        t.unread || woke || t.pill == StatusPill.INPUT -> c.foreground
-        t.pill == StatusPill.FAILED -> c.foreground.copy(alpha = 0.95f)
-        else -> c.foreground.copy(alpha = 0.9f)
-    }
-    Box(Modifier.padding(vertical = 1.dp)) {
+    // `muteTitle`: a finished row that recedes reads muted; everything else keeps the drawer foreground.
+    val titleColor = if (recede && t.pill == StatusPill.READY && !info.active) c.sidebarMutedForeground else c.sidebarForeground
+    val meta = c.sidebarMutedForeground
+    Box(Modifier.padding(vertical = 2.dp)) {
         Column(
-            Modifier.fillMaxWidth().height(78.dp).clip(RoundedCornerShape(Radius.md)).background(fill)
-                .graphicsLayer { alpha = if (recede && t.pill == StatusPill.WORKING) 0.7f else 1f }
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(fill)
+                .graphicsLayer { alpha = if (recede && t.pill == StatusPill.WORKING) 0.55f else 1f }
                 .combinedClickable(source, null, role = Role.Button, onLongClickLabel = "Thread actions", onLongClick = onLongClick, onClick = onClick)
                 .semantics { stateDescription = listOfNotNull(top?.let(::topLabel), info.project).joinToString() }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ProjectIcon(info.projectRef, info.project)
-                if (t.section == 0) Icon(Icons.Pin, c.mutedForeground.copy(alpha = 0.65f), 12.dp, description = "Pinned")
-                Txt(info.project, CandyType.xs, c.secondaryLabel, maxLines = 1, modifier = Modifier.weight(1f), weight = if (recede) FontWeight.Normal else FontWeight.Medium)
-                if (top != null) TopStatusLabel(top, t, now) else TimeLabel(relativeTime(t.activityAt, now), c.secondaryLabel)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) { ProjectIcon(info.projectRef, info.project, size = 20.dp) }
+                Txt(t.title, CandyType.base, titleColor, maxLines = 2, modifier = Modifier.weight(1f), weight = if (recede) FontWeight.Normal else FontWeight.Medium)
+                Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (t.section == 0) Icon(Icons.Pin, meta, 11.dp, description = "Pinned")
+                    if (top != null) TopStatusLabel(top, t, now) else TimeLabel(relativeTime(t.activityAt, now), meta)
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            Txt(t.title, CandyType.sm, titleColor, maxLines = 1, weight = if (recede) FontWeight.Normal else FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val faint = c.mutedForeground.copy(alpha = 0.4f)
-                if (t.branch != null) {
-                    Icon(Icons.GitBranch, faint, 12.dp)
-                    Txt(t.branch.orEmpty(), CandyType.xs, faint, maxLines = 1, modifier = Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                t.pullRequest?.let { PullRequestChip(it) }
-                info.machine?.let { m ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Icon(Icons.Laptop, c.sidebarMutedForeground.copy(alpha = 0.7f), 12.dp)
-                        Txt(m, CandyType.xxs, c.sidebarMutedForeground.copy(alpha = 0.85f), maxLines = 1, modifier = Modifier.widthIn(max = 120.dp))
+            val subagents = t.runningSubagents > 0
+            if (info.machine != null || subagents || info.driver != null || t.pullRequest != null) {
+                // Lines under the title start where the title does: the icon and its 8dp gap.
+                Row(Modifier.fillMaxWidth().padding(start = 28.dp).height(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        info.machine?.let { m ->
+                            Icon(Icons.Server, meta, 12.dp)
+                            Txt(m, CandyType.xs, meta, maxLines = 1)
+                        }
                     }
-                }
-                if (t.runningSubagents > 0) RunningSubagents(t.runningSubagents)
-                if (info.driver != null) {
-                    val (glyph, tint) = providerIcon(info.driver)
-                    Icon(glyph, tint, 14.dp, Modifier.graphicsLayer { alpha = 0.6f })
+                    t.pullRequest?.let { PullRequestChip(it) }
+                    if (subagents) RunningSubagents(t.runningSubagents)
+                    if (info.driver != null) {
+                        val (glyph, tint) = providerIcon(info.driver)
+                        Icon(glyph, tint, 14.dp)
+                    }
                 }
             }
         }
@@ -417,26 +414,33 @@ private fun topLabel(top: TopStatus) = when (top) {
     TopStatus.DONE -> "Done"
 }
 
-/** The card's status slot: T3's icon, label and, while working, how long, ticking each second. */
+/**
+ * The card's status slot (mobile `ThreadRowStatus`): a 13dp glyph and the label in bold 12, with
+ * how long it has been working, or waiting since the run ended, ticking each second.
+ */
 @Composable
 private fun TopStatusLabel(top: TopStatus, t: ThreadSummary, now: Long) {
     val c = Candy.colors
     val (icon, color) = when (top) {
         TopStatus.WORKING -> Icons.CircleDashed to c.info
-        TopStatus.WAITING -> Icons.CircleDotDashed to c.mutedForeground
+        TopStatus.WAITING -> Icons.CircleDot to c.sidebarMutedForeground
         TopStatus.APPROVAL -> Icons.ShieldQuestion to c.warningForeground
         TopStatus.INPUT -> Icons.MessageCircleQuestion to c.statusInput
-        TopStatus.LIMITED -> Icons.CircleAlert to c.warning
+        TopStatus.LIMITED -> Icons.CircleAlert to c.warningForeground
         TopStatus.FAILED -> Icons.CircleAlert to c.error
-        TopStatus.WOKE -> Icons.AlarmClock to c.warning
-        TopStatus.DONE -> Icons.CircleCheck to c.success
+        TopStatus.WOKE -> Icons.AlarmClock to c.infoForeground
+        TopStatus.DONE -> Icons.CircleCheck to c.successForeground
+    }
+    val bold = CandyType.xs.merge(TextStyle(fontWeight = FontWeight.Bold))
+    val since = when (top) {
+        TopStatus.WORKING -> t.workingSince
+        TopStatus.WAITING -> t.waitingSince
+        else -> 0
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(icon, color, 16.dp)
-        Txt(topLabel(top), CandyType.xsMedium, color, maxLines = 1)
-        if (top == TopStatus.WORKING && t.workingSince > 0) {
-            TickingText(t.workingSince, ::duration, CandyType.xsMedium.merge(TextStyle(fontFeatureSettings = "tnum")), color)
-        }
+        Icon(icon, color, 13.dp)
+        if (since > 0) TickingText(since, ::duration, bold.merge(TextStyle(fontFeatureSettings = "tnum")), color, prefix = "${topLabel(top)} ")
+        else Txt(topLabel(top), bold, color, maxLines = 1)
     }
 }
 
@@ -508,25 +512,23 @@ private fun SlimRow(
 }
 
 /**
- * `CollapsibleSectionHeader`: the label, a hairline to the edge and a chevron that points down
- * when open. Snoozed takes the info tone.
+ * Mobile `ThreadListShelfHeader`: the label, the count at the right and a 12dp chevron that points
+ * down when open and right when closed, all in the drawer's muted tone, 32dp tall.
  */
 @Composable
-private fun ShelfHeader(label: String, expanded: Boolean, info: Boolean, onToggle: () -> Unit) {
-    val c = Candy.colors
-    val color = if (info) c.infoForeground else c.sidebarMutedForeground.copy(alpha = 0.6f)
-    val line = if (info) c.info.copy(alpha = 0.2f) else c.sidebarBorder.copy(alpha = 0.6f)
-    val turn by animateFloatAsState(if (expanded) 0f else 180f, Motion.fast(), label = "shelf")
+private fun ShelfHeader(label: String, count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val color = Candy.colors.sidebarMutedForeground
+    val turn by animateFloatAsState(if (expanded) 0f else -90f, Motion.fast(), label = "shelf")
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp).height(32.dp).clip(RoundedCornerShape(Radius.md))
+        Modifier.fillMaxWidth().padding(top = 4.dp).height(32.dp)
             .combinedClickable(role = Role.Button, onClickLabel = if (expanded) "Collapse" else "Expand", onClick = onToggle)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .padding(horizontal = 8.dp),
+            .semantics { stateDescription = "${if (expanded) "Expanded" else "Collapsed"}, $count threads" }
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Txt(label, CandyType.xsMedium, color, maxLines = 1)
-        Box(Modifier.weight(1f).height(1.dp).background(line))
+        Txt(label, CandyType.xsMedium, color, maxLines = 1, modifier = Modifier.weight(1f))
+        Txt("$count", CandyType.xs.merge(TextStyle(fontFeatureSettings = "tnum")), color, maxLines = 1)
         Icon(Icons.ChevronDown, color, 12.dp, Modifier.rotate(turn))
     }
 }

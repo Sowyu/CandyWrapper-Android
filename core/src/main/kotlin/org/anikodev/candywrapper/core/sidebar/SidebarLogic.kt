@@ -19,7 +19,7 @@ import org.anikodev.candywrapper.core.model.ThreadSummary
  * `threadSettled.ts`), pure so it runs off the main thread and in JUnit.
  */
 
-/** `SidebarSection`. [WORKING] is the Working shelf, a beta setting T3 ships off. */
+/** `SidebarSection`. [WORKING] is the Working shelf, a beta setting T3's desktop ships off and this app, like T3's mobile list, turns on. */
 enum class SidebarSection { PINNED, ACTIVE, WORKING, SNOOZED, SETTLED }
 
 /** `resolveSidebarV2TopStatus`: what the card's status slot shows. Null shows the time instead. */
