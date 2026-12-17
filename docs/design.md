@@ -56,6 +56,7 @@ CandyWrapper for Android copies T3 Code's desktop app, adapted to a phone. T3's 
 | Skill badges in the `/` menu carry a lucide glyph | The source word only (Personal, Repo, System) | `user-round` is not in CandyWrapper's icon set |
 | The `/` menu scans the thread's worktree for commands and skills | It scans the project's checkout | The client does not read the thread's worktree path |
 | `/usage-limits` opens the usage panel | Not offered | The server adds it only for clients that ask, and there is no panel here |
+| A "Plan ready" banner over the composer; an empty send implements the plan, a typed one refines it | Implement and Refine buttons on the plan card; Refine opens a field in the card | The composer is shared with other work, and a button says what it sends |
 | The machine switcher (not in T3) | Lists All machines first when there are several, and starts there | The phone reads several computers; T3's sidebar always merges every connected environment |
 
 ## Redesign (Experimental)

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -209,6 +210,18 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICKS)) { uris ->
         for (uri in uris) if (files.size < MAX_PICKS) describePick(context, uri)?.let { if (files.none { f -> f.uri == uri }) files += it }
     }
+
+    // Implement and Refine on the plan card, while nothing waits on the user and nothing is sending.
+    val planRow = state.actionablePlanId
+    val planEnabled = live && busy == null && state.pending.isEmpty()
+    val followUp = remember(planRow, planEnabled) {
+        planRow?.let { id ->
+            PlanFollowUp(id, planEnabled,
+                implement = { act("Sending") { thread.implementPlan() } },
+                refine = { notes -> act("Sending") { thread.refinePlan(notes) } })
+        }
+    }
+    SideEffect { host.planFollowUp = followUp }
 
     // "Catching up" only when it takes long enough to notice, so a quick resume does not flash it.
     var slowSync by remember { mutableStateOf(false) }

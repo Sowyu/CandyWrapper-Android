@@ -137,6 +137,19 @@ object ThreadFixtures {
         )),
     )
 
+    val plan = row("p1", "proposed_plan", "Plan", text = """
+        # Match T3's sidebar on the phone
+
+        1. Read `LegacySidebar.tsx` and copy the row metrics.
+        2. Nest threads under each project with a guide line.
+        3. Record the screenshots and compare them with the Mac.
+    """.trimIndent()).copy(planId = "plan-1")
+
+    /** The thread ending on a proposed plan whose run finished, with Implement and Refine. */
+    val planState = state.copy(items = listOf(item(user), item(plan)), actionablePlanId = "p1")
+
+    fun planHost() = host(open = false).apply { planFollowUp = PlanFollowUp("p1", true, {}, {}) }
+
     val queued = listOf(QueuedMessage("q-run-1", 1, "Then make the tablet layout match"), QueuedMessage("q-run-2", 2, "and push when the tests pass"))
 
     /** A host with the edit row open on its diff and the group open. */

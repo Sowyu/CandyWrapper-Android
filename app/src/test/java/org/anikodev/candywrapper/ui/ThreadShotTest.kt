@@ -23,11 +23,12 @@ class ThreadShotTest {
         @Composable
         fun ThreadScreenFixture(
             state: ThreadSession.State = ThreadFixtures.state,
+            host: TimelineHost = ThreadFixtures.host(),
             bottom: @Composable () -> Unit = { ThreadComposer() },
         ) {
             ThreadView(
                 title = state.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
-                state = state, host = ThreadFixtures.host(), workingSince = Fixtures.NOW - 4 * 60_000, working = false,
+                state = state, host = host, workingSince = Fixtures.NOW - 4 * 60_000, working = false,
                 onLoadOlder = {},
             ) { bottom() }
         }
@@ -52,11 +53,17 @@ class ThreadShotTest {
     }
 
     @Composable
-    private fun Thread(state: ThreadSession.State = ThreadFixtures.state, bottom: @Composable () -> Unit = { ThreadComposer() }) = ThreadScreenFixture(state, bottom)
+    private fun Thread(state: ThreadSession.State = ThreadFixtures.state, bottom: @Composable () -> Unit = { ThreadComposer() }) = ThreadScreenFixture(state, bottom = bottom)
 
     private fun thread(dark: Boolean) = shot("thread-phone", dark) { Thread() }
     @Test fun threadLight() = thread(false)
     @Test fun threadDark() = thread(true)
+
+    private fun planFollowUp(dark: Boolean) = shot("plan-follow-up-phone", dark) {
+        ThreadScreenFixture(ThreadFixtures.planState, ThreadFixtures.planHost())
+    }
+    @Test fun planFollowUpLight() = planFollowUp(false)
+    @Test fun planFollowUpDark() = planFollowUp(true)
 
     private fun approval(dark: Boolean) = shot("approval-phone", dark) {
         Thread {

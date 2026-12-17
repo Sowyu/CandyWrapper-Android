@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,9 @@ class TimelineHost(
 ) {
     fun isOpen(key: String) = expanded[key] == true
 
+    /** Implement and Refine for the actionable plan, set by the screen; null hides them. */
+    var planFollowUp by mutableStateOf<PlanFollowUp?>(null)
+
     suspend fun load(itemId: String): ItemDetail = loadItem(itemId)
     fun toggle(key: String) { expanded[key] = !(expanded[key] ?: false) }
 
@@ -83,6 +88,12 @@ class TimelineHost(
             }, expanded, details, openDiff)
     }
 }
+
+/**
+ * The plan card's buttons (T3's plan follow-up, CandyWrapper `ThreadPlanFollowUp`): Implement sends
+ * the plan in default mode with `sourcePlanRef`; Refine sends the user's notes in plan mode.
+ */
+data class PlanFollowUp(val rowId: String, val enabled: Boolean, val implement: () -> Unit, val refine: (String) -> Unit)
 
 /** Space above a row, by kind: T3 spaces messages apart and packs work-log lines together. */
 fun rowGap(item: org.anikodev.candywrapper.core.sync.TimelineItem): Int = when (item) {
@@ -115,7 +126,7 @@ fun RowView(item: TimelineRow, host: TimelineHost) {
                 Txt(text, CandyType.sm, c.mutedForeground)
             }
         }
-        row.kind == RowKind.PLAN -> PlanCard(item)
+        row.kind == RowKind.PLAN -> PlanCard(item, host.planFollowUp?.takeIf { it.rowId == row.id })
         row.kind == RowKind.TOOL -> ToolLine(row, host)
         row.kind == RowKind.NOTICE -> SystemDivider(listOfNotNull(row.title, row.text?.takeIf { it != row.title }).joinToString(" · "))
         else -> Alert(row.text ?: row.title, NoticeTone.ERROR)
@@ -173,8 +184,10 @@ private fun AssistantMessage(item: TimelineRow) {
 
 /** A proposed plan or to-do list on T3's card. */
 @Composable
-private fun PlanCard(item: TimelineRow) {
+private fun PlanCard(item: TimelineRow, followUp: PlanFollowUp?) {
     val c = Candy.colors
+    var refining by remember(followUp?.rowId) { mutableStateOf(false) }
+    var notes by remember(followUp?.rowId) { mutableStateOf("") }
     val shape = RoundedCornerShape(Radius.xl)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(c.card).border(1.dp, c.border, shape).padding(16.dp),
@@ -185,6 +198,24 @@ private fun PlanCard(item: TimelineRow) {
             Txt(item.row.title, CandyType.smMedium, c.foreground)
         }
         MarkdownBlocks(item.markdown ?: emptyList())
+        if (followUp != null) {
+            if (refining) {
+                TextInput(notes, { notes = it }, "What should change in the plan?", singleLine = false, minLines = 2)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                if (refining) {
+                    CButton("Cancel", kind = ButtonKind.GHOST, size = ButtonSize.SM) { refining = false; notes = "" }
+                    CButton("Send", kind = ButtonKind.PRIMARY, size = ButtonSize.SM, enabled = followUp.enabled && notes.isNotBlank()) {
+                        followUp.refine(notes)
+                        refining = false
+                        notes = ""
+                    }
+                } else {
+                    CButton("Refine", size = ButtonSize.SM, enabled = followUp.enabled) { refining = true }
+                    CButton("Implement", kind = ButtonKind.PRIMARY, size = ButtonSize.SM, enabled = followUp.enabled, onClick = followUp.implement)
+                }
+            }
+        }
     }
 }
 
