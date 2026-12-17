@@ -143,8 +143,7 @@ fun providerIcon(driver: String?): Pair<ImageVector, Color> = when (driver) {
 private fun optionLabel(server: ServerInfo, model: ModelSelection?): String? {
     model ?: return null
     val descriptor = server.provider(model.instanceId)?.model(model.model)?.options?.firstOrNull { it.type == "select" } ?: return null
-    val id = model.option(descriptor.id)?.text ?: descriptor.defaultChoice?.id
-    return descriptor.choices.firstOrNull { it.id == id }?.label ?: descriptor.label
+    return descriptor.current(model)?.label ?: descriptor.label
 }
 
 /** Reads an attachment's display name and size without loading it. */
@@ -476,7 +475,8 @@ private fun ModelPill(server: ServerInfo, settings: ComposerSettings, driver: St
             Icon(glyph, tint, 14.dp)
             Txt(name, CandyType.sm, text, maxLines = 1, modifier = Modifier.widthIn(max = nameMax))
             if (effort != null) {
-                Txt("·", CandyType.sm, text.copy(alpha = text.alpha * 0.6f), maxLines = 1)
+                // The Mac's Redesign chip reads "Haiku 5.5 Medium"; T3's look keeps the dot.
+                if (!c.redesign) Txt("·", CandyType.sm, text.copy(alpha = text.alpha * 0.6f), maxLines = 1)
                 Txt(effort, CandyType.sm, text, maxLines = 1)
             }
         }
@@ -630,7 +630,10 @@ private fun PlanToggle(on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
 /** T3's model picker (13-model-picker): models grouped by provider, each with its glyph. */
 @Composable
 private fun ModelMenu(open: Boolean, server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit) {
-    if (Candy.redesign) return RedesignModelPicker(open, server, settings, onModel, onDismiss)
+    if (Candy.redesign) {
+        if (open) RedesignModelSheet(server, settings, onModel, onDismiss)
+        return
+    }
     Menu(open, onDismiss, side = MenuSide.ABOVE, minWidth = 260.dp) {
         if (server.providers.isEmpty()) MenuLabel("The computer has not listed its models yet.")
         for ((i, p) in server.providers.withIndex()) {
@@ -640,9 +643,8 @@ private fun ModelMenu(open: Boolean, server: ServerInfo, settings: ComposerSetti
             for (m in p.models) {
                 val selected = settings.model?.instanceId == p.instanceId && settings.model.model == m.slug
                 MenuItem(m.name, glyph, iconTint = glyphTint, detail = if (!p.ready) "Not ready on the computer" else null, selected = selected, enabled = p.ready) {
-                    // Keep option picks the new model also offers.
-                    val kept = settings.model?.options.orEmpty().filter { o -> m.options.any { it.id == o.id } }
-                    onModel(ModelSelection(p.instanceId, m.slug, kept))
+                    // Keep option picks the new model also offers, with values it lists.
+                    onModel(settings.model?.switchedTo(p.instanceId, m) ?: ModelSelection(p.instanceId, m.slug))
                     onDismiss()
                 }
             }
@@ -663,7 +665,7 @@ private fun OptionItems(server: ServerInfo, settings: ComposerSettings, onModel:
             val on = model.option(d.id)?.flag == true
             MenuItem(if (on) "On" else "Off", trailing = { Switch(on) }) { onModel(model.withOption(OptionValue(d.id, flag = !on))) }
         } else {
-            val current = model.option(d.id)?.text ?: d.defaultChoice?.id
+            val current = d.current(model)?.id
             for (choice in d.choices) {
                 MenuItem(choice.label, selected = choice.id == current, trailing = if (choice.isDefault) ({ DefaultTag() }) else null) {
                     onModel(model.withOption(OptionValue(d.id, text = choice.id)))
@@ -685,7 +687,7 @@ private fun AccessMenu(open: Boolean, server: ServerInfo, settings: ComposerSett
 @Composable
 private fun AccessItems(server: ServerInfo, settings: ComposerSettings, plain: Boolean = false, onPick: (String) -> Unit) {
     val supported = settings.model?.let { server.provider(it.instanceId)?.runtimeModes }.orEmpty()
-    MenuLabel("Access")
+    if (plain || !Candy.redesign) MenuLabel("Access")
     for (mode in ServerInfo.RUNTIME_MODES.filter { supported.isEmpty() || it in supported }) {
         if (plain) MenuItem(runtimeModeLabel(mode), selected = mode == settings.runtimeMode) { onPick(mode) }
         else MenuItem(runtimeModeLabel(mode), runtimeModeIcon(mode), detail = runtimeModeDetail(mode), selected = mode == settings.runtimeMode) { onPick(mode) }
@@ -707,53 +709,5 @@ fun Switch(on: Boolean) {
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(Modifier.size(16.dp).clip(CircleShape).background(knob))
-    }
-}
-
-/**
- * Redesign's model picker, after Capy's (ModelPickerView under Dither): a slim rail of providers with
- * the one shown on a rounded fill, then that provider's card and its models, one line each with the
- * check at the right. The Mac's search field is left out: a phone lists a handful of models and
- * popups here do not host text fields.
- */
-@Composable
-private fun RedesignModelPicker(open: Boolean, server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit) {
-    val c = Candy.colors
-    var rail by remember(open) { mutableStateOf(settings.model?.instanceId ?: server.providers.firstOrNull()?.instanceId) }
-    Menu(open, onDismiss, side = MenuSide.ABOVE, minWidth = 320.dp, maxWidth = 380.dp) {
-        if (server.providers.isEmpty()) {
-            MenuLabel("The computer has not listed its models yet.")
-            return@Menu
-        }
-        val p = server.providers.firstOrNull { it.instanceId == rail } ?: server.providers.first()
-        Row {
-            if (server.providers.size > 1) {
-                Column(Modifier.padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (q in server.providers) {
-                        val (glyph, tint) = providerMark(q.driver)
-                        Box(
-                            Modifier.size(40.dp).clip(RoundedCornerShape(Radius.md)).background(if (q.instanceId == p.instanceId) c.accent else Color.Transparent)
-                                .clickable(role = Role.Tab, onClickLabel = q.name) { rail = q.instanceId }
-                                .semantics { contentDescription = q.name },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(glyph, if (q.instanceId == p.instanceId) tint else c.mutedForeground, 18.dp) }
-                    }
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                ProviderCard(p)
-                Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-                Spacer(Modifier.height(4.dp))
-                for (m in p.models) {
-                    val selected = settings.model?.instanceId == p.instanceId && settings.model.model == m.slug
-                    MenuItem(m.name, detail = if (!p.ready) "Not ready on the computer" else null, selected = selected, enabled = p.ready) {
-                        val kept = settings.model?.options.orEmpty().filter { o -> m.options.any { it.id == o.id } }
-                        onModel(ModelSelection(p.instanceId, m.slug, kept))
-                        onDismiss()
-                    }
-                }
-                OptionItems(server, settings, onModel, onDismiss)
-            }
-        }
     }
 }

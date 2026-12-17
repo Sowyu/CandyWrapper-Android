@@ -717,6 +717,8 @@ fun MenuItem(
 @Composable
 fun DefaultTag() {
     val c = Candy.colors
+    // Redesign's traits menu (41-traits-picker) writes it as plain muted text.
+    if (c.redesign) return Txt("Default", CandyType.sm, c.mutedForeground, maxLines = 1)
     Txt(
         "Default", CandyType.xsMedium, c.foreground, maxLines = 1,
         modifier = Modifier.clip(RoundedCornerShape(Radius.sm)).border(1.dp, c.input, RoundedCornerShape(Radius.sm)).padding(horizontal = 5.dp, vertical = 1.dp),
