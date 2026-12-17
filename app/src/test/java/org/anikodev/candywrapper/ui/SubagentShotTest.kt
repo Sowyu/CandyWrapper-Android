@@ -7,7 +7,14 @@ import org.anikodev.candywrapper.core.model.ThreadLineage
 import org.anikodev.candywrapper.core.model.TurnRow
 import org.anikodev.candywrapper.core.sync.ThreadSession
 import org.anikodev.candywrapper.core.sync.TimelineRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
@@ -15,7 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Subagents: inline lines in the parent, the strip over its composer (shut and open), and a provider-native child with its bar. */
+/** Subagents: inline lines in the parent, the agents pill over its composer, the Agents sheet, and a provider-native child with its bar. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
 class SubagentShotTest {
@@ -48,48 +55,74 @@ class SubagentShotTest {
 
     private fun strip() = SubagentStrip.make(records, emptyMap(), setOf("run1"), null).copy(parentWaiting = true)
 
-    private fun parentShot(dark: Boolean, open: Boolean) = shot(if (open) "subagent-strip-open-phone" else "subagent-parent-phone", dark) {
+    /** A waiting row joins the fixture's three running, one done and one failed, so the sheet shows each status word; running rows can stop. */
+    private fun sheetStrip() = strip().let { s ->
+        s.copy(rows = s.rows.mapIndexed { i, r -> if (i == 1) r.copy(status = SubagentStrip.Status.WAITING) else r.copy(stoppable = !r.finished) })
+    }
+
+    private val modelName = { id: String, slug: String -> ThreadFixtures.server.provider(id)?.model(slug)?.name }
+
+    /** The parent with the agents pill centred over its composer. */
+    private fun parentShot(dark: Boolean) = shot("subagent-parent-phone", dark) {
         ThreadView(
             title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
             state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
         ) {
-            SubagentStripView(strip(), { id, slug -> ThreadFixtures.server.provider(id)?.model(slug)?.name }, onOpen = {}, onStop = {}, startOpen = open)
-            ThreadShotTest.ThreadComposer(running = true, tray = true)
+            Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip()) {} }
+            ThreadShotTest.ThreadComposer(running = true, tray = false)
         }
     }
-    /** The same parent under Redesign: mono glyphs and status words, and "Waiting on 3 subagents" under the composer in place of the strip. */
-    private fun redesignShot(dark: Boolean) {
+
+    /** The same parent under Redesign: mono glyphs and status words, the frosted pill over the composer. */
+    private fun redesign(name: String, dark: Boolean, content: @Composable () -> Unit) {
         wallClock = { Fixtures.NOW }
         captureRoboImage(
-            "src/test/snapshots/redesign/subagent-parent-phone.${if (dark) "dark" else "light"}.png",
+            "src/test/snapshots/redesign/$name.${if (dark) "dark" else "light"}.png",
             RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(changeThreshold = 0.01f)),
         ) {
             CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = true)) {
-                CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons) {
-                    ThreadView(
-                        title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
-                        state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
-                    ) {
-                        SubagentStripView(strip(), { id, slug -> ThreadFixtures.server.provider(id)?.model(slug)?.name }, onOpen = {}, onStop = {})
-                        Composer(
-                            text = "", onText = {}, settings = ComposerSettings(ThreadFixtures.model, "full-access", "default"), server = ThreadFixtures.server,
-                            running = true, canStop = true, files = emptyList(), busy = null, error = null, connected = true,
-                            onModel = {}, onRuntimeMode = {}, onTogglePlan = null, onAttach = {}, onRemoveFile = {}, onSend = {}, onQueue = null, onSteer = null,
-                            onStop = {}, onDismissError = {}, onStash = {}, onOpenStash = {},
-                            footer = { DeviceRow("anika-mbp", true); SubagentWaitingPill(strip(), {}, {}) },
-                        )
-                    }
-                }
+                CompositionLocalProvider(LocalProjectIcons provides Fixtures.icons, content = content)
             }
         }
     }
-    @Test fun redesignLight() = redesignShot(false)
-    @Test fun redesignDark() = redesignShot(true)
 
-    @Test fun parentLight() = parentShot(false, false)
-    @Test fun parentDark() = parentShot(true, false)
-    @Test fun stripOpenLight() = parentShot(false, true)
-    @Test fun stripOpenDark() = parentShot(true, true)
+    @Composable
+    private fun RedesignParent() {
+        ThreadView(
+            title = parent.title!!, project = Fixtures.projects[1], subtitle = null, subtitleError = false,
+            state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
+        ) {
+            Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip()) {} }
+            Composer(
+                text = "", onText = {}, settings = ComposerSettings(ThreadFixtures.model, "full-access", "default"), server = ThreadFixtures.server,
+                running = true, canStop = true, files = emptyList(), busy = null, error = null, connected = true,
+                onModel = {}, onRuntimeMode = {}, onTogglePlan = null, onAttach = {}, onRemoveFile = {}, onSend = {}, onQueue = null, onSteer = null,
+                onStop = {}, onDismissError = {}, onStash = {}, onOpenStash = {},
+                footer = { DeviceRow("anika-mbp", true) },
+            )
+        }
+    }
+
+    @Test fun redesignLight() = redesign("subagent-parent-phone", false) { RedesignParent() }
+    @Test fun redesignDark() = redesign("subagent-parent-phone", true) { RedesignParent() }
+
+    @Test fun parentLight() = parentShot(false)
+    @Test fun parentDark() = parentShot(true)
+
+    /** The Agents sheet over the parent: one row per subagent, a stop button on each that runs. */
+    private fun sheet(dark: Boolean, redesign: Boolean) {
+        val content = @Composable {
+            Box(Modifier.fillMaxSize()) {
+                if (redesign) RedesignParent()
+                AgentsSheet(sheetStrip(), modelName, onOpen = {}, onStop = {}, onDismiss = {})
+            }
+        }
+        if (redesign) redesign("subagent-sheet-phone", dark, content) else shot("subagent-sheet-phone", dark, content)
+    }
+    @Test fun sheetLight() = sheet(false, false)
+    @Test fun sheetDark() = sheet(true, false)
+    @Test fun redesignSheetLight() = sheet(false, true)
+    @Test fun redesignSheetDark() = sheet(true, true)
 
     private fun child(dark: Boolean) = shot("subagent-child-phone", dark) {
         val state = ThreadSession.State(

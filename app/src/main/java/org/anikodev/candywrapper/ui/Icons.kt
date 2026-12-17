@@ -147,5 +147,6 @@ object Icons {
     val LoaderCircle by stroke("loaderCircle", "M21 12a9 9 0 1 1-6.219-8.56")
     val ListPlus by stroke("listPlus", "M16 5H3", "M11 12H3", "M16 19H3", "M18 9v6", "M21 12h-6")
     val CornerUpRight by stroke("cornerUpRight", "m15 14 5-5-5-5", "M4 20v-7a4 4 0 0 1 4-4h12")
+    val Users by stroke("users", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M16 3.128a4 4 0 0 1 0 7.744", "M22 21v-2a4 4 0 0 0-3-3.87", "M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0")
 }
 

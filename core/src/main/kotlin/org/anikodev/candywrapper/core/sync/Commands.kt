@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.anikodev.candywrapper.core.composer.ContextReferences
 import org.anikodev.candywrapper.core.model.ModelSelection
+import org.anikodev.candywrapper.core.model.SubagentRecord
 
 /**
  * An uploaded attachment for `message.dispatch` (`ChatAttachment`, protocol.md 7.3). [contextId] is
@@ -112,6 +113,26 @@ object Commands {
     fun interrupt(threadId: String, runId: String) = command("run.interrupt", threadId) {
         put("runId", runId)
         put("holdQueue", true)
+    }
+
+    /** `subagent.stop` (contracts `orchestrationV2.ts:3917-3923`): the parent [threadId] ends one subagent of its run [runId]. */
+    fun stopSubagent(threadId: String, runId: String, subagentId: String) = command("subagent.stop", threadId) {
+        put("runId", runId)
+        put("subagentId", subagentId)
+    }
+
+    /**
+     * A subagent row's Stop, in order (`interruptThreadTurn`'s subagent branch, client-runtime operations/commands.ts:1027-1060):
+     * `subagent.stop` on the parent, then for an app-owned task an interrupt of the child's [childRunId], since older
+     * servers reject the first for those. The flag says whether a failure counts: the app-owned `subagent.stop` is best effort.
+     */
+    fun stopSubagentSteps(parentThreadId: String, record: SubagentRecord, childRunId: String?): List<Pair<JsonObject, Boolean>> {
+        val stop = record.runId?.let { stopSubagent(parentThreadId, it, record.id) }
+        val child = record.childThreadId
+        if (record.origin == "app_owned" && child != null) {
+            return listOfNotNull(stop?.let { it to false }, childRunId?.let { interrupt(child, it) to true })
+        }
+        return listOfNotNull(stop?.let { it to true })
     }
 
     fun cancelQueued(threadId: String, runId: String) = command("queued-run.cancel", threadId) { put("runId", runId) }

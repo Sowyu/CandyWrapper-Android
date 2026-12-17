@@ -104,6 +104,41 @@ class SubagentsTest {
         assertFalse(SubagentStrip.make(records.take(1), children, setOf("run-2"), null).visible)
     }
 
+    @Test fun stopFollowsT3sStopTarget() {
+        val app = SubagentRecord.from(record("a", "c1", "running"))!!
+        assertTrue(app.stoppable)
+        assertFalse(SubagentRecord.from(record("b", null, "running"))!!.stoppable)
+        fun native(ref: String, extra: String = "") = SubagentRecord.from(json(
+            record("n", null, "running").toString().dropLast(1).replace("\"app_owned\"", "\"provider_native\"") + ""","nativeTaskRef":$ref$extra}""",
+        ))!!
+        assertTrue(native("""{"driver":"claudeAgent","nativeId":"toolu_1","strength":"strong"}""").stoppable)
+        assertFalse(native("""{"driver":"claudeAgent","nativeId":"toolu_1","strength":"weak"}""").stoppable)
+        assertFalse(native("null").stoppable)
+        assertFalse(native("""{"driver":"claudeAgent","nativeId":"toolu_1","strength":"strong"}""", ""","workflow":{"name":"w"}""").stoppable)
+
+        // The row offers Stop only while it runs.
+        val done = SubagentRecord.from(record("d", "c4", "completed"))!!
+        val strip = SubagentStrip.make(listOf(app, done), emptyMap(), setOf("run-2"), null)
+        assertEquals(listOf(true, false), strip.rows.map { it.stoppable })
+        assertEquals("1/2", strip.pillCount)
+
+        // App-owned: subagent.stop on the parent (best effort), then the child's own run.
+        val steps = Commands.stopSubagentSteps("parent", app, "child-run")
+        assertEquals(
+            listOf(
+                json("""{"type":"subagent.stop","threadId":"parent","runId":"run-2","subagentId":"a"}""") to false,
+                json("""{"type":"run.interrupt","threadId":"c1","runId":"child-run","holdQueue":true}""") to true,
+            ),
+            steps.map { (c, counts) -> JsonObject(c.filterKeys { it != "commandId" && it != "createdAt" }) to counts },
+        )
+        assertEquals(1, Commands.stopSubagentSteps("parent", app, null).size)
+        // Provider-native: only subagent.stop, and its failure counts.
+        val nativeSteps = Commands.stopSubagentSteps("parent", native("""{"driver":"claudeAgent","nativeId":"toolu_1","strength":"strong"}"""), null)
+        assertEquals(listOf(true), nativeSteps.map { it.second })
+        assertEquals("subagent.stop", nativeSteps.single().first["type"].toString().trim('"'))
+        assertEquals("r", shell("c9", "parent", extra = ""","activeRunId":"r"""").activeRunId)
+    }
+
     @Test fun stripFollowsTheChildAndSaysWhatTheParentWaitsOn() {
         val asking = shell("c1", "parent", "running", pending = "user_input")
         val records = listOf(record("a", "c1", "running"), record("b", null, "waiting")).map { SubagentRecord.from(it)!! }
