@@ -112,6 +112,24 @@ object Commands {
 
     fun resumeQueue(threadId: String) = command("queue.resume", threadId)
 
+    /**
+     * `queued-run.edit` (contracts `orchestrationV2.ts:3965-3975`): new text for a queued message. No
+     * `attachments`, so the server keeps the message's own.
+     */
+    fun editQueued(threadId: String, runId: String, text: String) = command("queued-run.edit", threadId) {
+        put("runId", runId)
+        put("text", text)
+    }
+
+    /** `queued-run.reorder`: [runId] moves before [beforeRunId], or to the end when that is null. */
+    fun reorderQueued(threadId: String, runId: String, beforeRunId: String?) = command("queued-run.reorder", threadId) {
+        put("runId", runId)
+        put("beforeRunId", JsonPrimitive(beforeRunId))
+    }
+
+    /** `queued-run.start`: Send now with nothing running starts the queued run as its own turn. */
+    fun startQueued(threadId: String, runId: String) = command("queued-run.start", threadId) { put("runId", runId) }
+
     fun promoteToSteer(threadId: String, queuedRunId: String, targetRunId: String) = command("queued-message.promote-to-steer", threadId) {
         put("queuedRunId", queuedRunId)
         put("targetRunId", targetRunId)

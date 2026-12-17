@@ -126,6 +126,9 @@ class AppGraph(private val app: Application) {
     /** Settings > Plan mode: the Plan toggle in the composer. Off by default, as `planModeEnabled`; off means build mode. */
     val planMode = UiSetting(PLAN_MODE, false)
 
+    /** Settings > Steer follow-ups: T3's `followUpBehavior`. Off, Send during a run queues, as the brief asks. */
+    val steerFollowUps = UiSetting(STEER_FOLLOW_UPS, false)
+
     /**
      * The sidebar's machine: an environment id or [ALL_MACHINES]. Null until the user picks one;
      * the sidebar then shows all machines when more than one is configured.
@@ -166,7 +169,7 @@ class AppGraph(private val app: Application) {
         lastEnvironmentId = db.uiValue(LAST_ENV)
         lastThreadId = db.uiValue(LAST_THREAD)
         _theme.value = db.uiValue(THEME)?.let { runCatching { ThemeChoice.valueOf(it) }.getOrNull() } ?: ThemeChoice.SYSTEM
-        for (s in listOf(legacySidebar, planMode, settledShelf, snoozedShelf, workingSection, workingShelf, redesign, redesignPromptDismissed)) s.load()
+        for (s in listOf(legacySidebar, planMode, steerFollowUps, settledShelf, snoozedShelf, workingSection, workingShelf, redesign, redesignPromptDismissed)) s.load()
         for (v in listOf(machineScope, projectScope, redesignAccent, redesignPicture, redesignDim, redesignFolded, orchestratorDraft)) v.load()
         orchestratorStore.load()
         stash.entries
@@ -279,6 +282,7 @@ class AppGraph(private val app: Application) {
         private const val ICONS_WAIT_MS = 150L
         private const val LEGACY_SIDEBAR = "legacy_sidebar"
         private const val PLAN_MODE = "plan_mode"
+        private const val STEER_FOLLOW_UPS = "steer_follow_ups"
         private const val MACHINE_SCOPE = "machine_scope"
         private const val PROJECT_SCOPE = "project_scope"
         private const val SETTLED_SHELF = "shelf_settled"

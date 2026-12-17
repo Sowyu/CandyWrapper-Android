@@ -142,5 +142,7 @@ object Icons {
     val ArrowUpLeft by stroke("arrowUpLeft", "M7 17V7h10", "M17 17 7 7")
     val GitFork by stroke("gitFork", "M9 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9", "M12 12v3")
     val LoaderCircle by stroke("loaderCircle", "M21 12a9 9 0 1 1-6.219-8.56")
+    val ListPlus by stroke("listPlus", "M16 5H3", "M11 12H3", "M16 19H3", "M18 9v6", "M21 12h-6")
+    val CornerUpRight by stroke("cornerUpRight", "m15 14 5-5-5-5", "M4 20v-7a4 4 0 0 1 4-4h12")
 }
 

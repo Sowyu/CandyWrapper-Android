@@ -344,10 +344,18 @@ class ThreadSession internal constructor(
 
     suspend fun cancelQueued(runId: String) = environment.dispatch(Commands.cancelQueued(threadId, runId))
 
+    /**
+     * Send now on a queued row: steers it into the active run, or with nothing running starts it as
+     * its own turn (CandyWrapper `sendQueued`, QueuedRunsControl.tsx).
+     */
     suspend fun steerQueued(runId: String) {
-        val target = synchronized(lock) { projection.activeRunId() } ?: return
-        environment.dispatch(Commands.promoteToSteer(threadId, runId, target))
+        val target = synchronized(lock) { projection.activeRunId() }
+        environment.dispatch(if (target == null) Commands.startQueued(threadId, runId) else Commands.promoteToSteer(threadId, runId, target))
     }
+
+    suspend fun editQueued(runId: String, text: String) = environment.dispatch(Commands.editQueued(threadId, runId, text))
+
+    suspend fun reorderQueued(runId: String, beforeRunId: String?) = environment.dispatch(Commands.reorderQueued(threadId, runId, beforeRunId))
 
     suspend fun approve(requestId: String, decision: String) = environment.dispatch(Commands.approve(threadId, requestId, decision))
 
