@@ -128,6 +128,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val live = connection is ConnectionState.Live
 
     var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     var draft by rememberSaveable(threadId) { mutableStateOf("") }
     val files = remember(threadId) { mutableStateListOf<PickedFile>() }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -296,6 +297,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             pullRequest = summary?.pullRequest,
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
+                MenuItem("Regenerate title", Icons.Sparkles, enabled = live) { close(); act(null) { session.dispatch(Commands.regenerateTitle(threadId)) } }
                 MenuItem("Refresh", Icons.RefreshCw, detail = "Subscribe again from the last event seen") { close(); thread.resubscribe() }
                 if (summary?.unread == false && summary.pill == StatusPill.READY) {
                     MenuItem("Mark unread", Icons.EyeOff, enabled = live) {
@@ -308,6 +310,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     close()
                     act(null) { session.dispatch(Commands.archive(threadId)); nav.reset(Screen.Main(envId, null)) }
                 }
+                MenuItem("Delete", Icons.Trash2, destructive = true, enabled = live) { close(); deleting = true }
             },
         ) {
             val pending = state.pending.firstOrNull()
@@ -391,6 +394,12 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             RenameSheet(state.title ?: summary?.title.orEmpty(), onDismiss = { renaming = false }) { title ->
                 renaming = false
                 act(null) { thread.rename(title) }
+            }
+        }
+        if (deleting) {
+            DeleteThreadSheet(state.title ?: summary?.title ?: "Thread", onDismiss = { deleting = false }) {
+                deleting = false
+                act(null) { session.dispatch(Commands.delete(threadId)); nav.reset(Screen.Main(envId, null)) }
             }
         }
         viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }

@@ -108,6 +108,9 @@ class SidebarActions(
     val rename: (ThreadSummary) -> Unit = {},
     val toggleRead: (ThreadSummary) -> Unit = {},
     val archive: (ThreadSummary) -> Unit = {},
+    val regenerateTitle: (ThreadSummary) -> Unit = {},
+    /** Asks to confirm, then deletes. */
+    val delete: (ThreadSummary) -> Unit = {},
     val unarchive: (ThreadSummary) -> Unit = {},
     val settle: (ThreadSummary) -> Unit = {},
     val unsettle: (ThreadSummary) -> Unit = {},

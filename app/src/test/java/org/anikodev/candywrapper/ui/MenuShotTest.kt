@@ -63,6 +63,7 @@ class MenuShotTest {
     private fun Actions() = Column(Modifier.padding(top = 60.dp, start = 140.dp)) {
         Menu(true, {}, minWidth = 220.dp) {
             MenuItem("Rename thread", Icons.Pencil) {}
+            MenuItem("Regenerate title", Icons.Sparkles) {}
             MenuItem("Refresh", Icons.RefreshCw, detail = "Subscribe again from the last event seen") {}
             MenuItem("Mark unread", Icons.EyeOff) {}
             MenuSeparator()

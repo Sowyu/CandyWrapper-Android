@@ -109,6 +109,7 @@ fun App(graph: AppGraph, sharedText: String?, consumeShared: () -> Unit) {
     LaunchedEffect(main) { if (main.threadId == null && !drawer.isOpen) drawer.open() }
     val sessions by graph.environments.sessions.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ThreadSummary?>(null) }
+    var deleting by remember { mutableStateOf<ThreadSummary?>(null) }
     var renamingOrchestrator by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<NewThreadTarget?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -153,7 +154,7 @@ fun App(graph: AppGraph, sharedText: String?, consumeShared: () -> Unit) {
             else -> AppShell(
                 drawer,
                 sidebar = {
-                    SidebarHost(graph, nav, main, drawer, onRename = { t -> renaming = t }, onNewThreadIn = { picker = it }, onRenameOrchestrator = { renamingOrchestrator = true }) { s, block -> act(s, block) }
+                    SidebarHost(graph, nav, main, drawer, onRename = { t -> renaming = t }, onDelete = { t -> deleting = t }, onNewThreadIn = { picker = it }, onRenameOrchestrator = { renamingOrchestrator = true }) { s, block -> act(s, block) }
                 },
                 content = screen,
             )
@@ -166,6 +167,13 @@ fun App(graph: AppGraph, sharedText: String?, consumeShared: () -> Unit) {
             RenameSheet(thread.title, onDismiss = { renaming = null }) { title ->
                 renaming = null
                 graph.environments.session(thread.envId)?.let { s -> act(s) { s.dispatch(Commands.rename(thread.id, title)) } }
+            }
+        }
+        deleting?.let { thread ->
+            DeleteThreadSheet(thread.title, onDismiss = { deleting = null }) {
+                deleting = null
+                graph.environments.session(thread.envId)?.let { s -> act(s) { s.dispatch(Commands.delete(thread.id)) } }
+                if (main.envId == thread.envId && main.threadId == thread.id) nav.reset(Screen.Main(thread.envId, null))
             }
         }
         if (renamingOrchestrator) {
@@ -212,6 +220,7 @@ private fun SidebarHost(
     main: Screen.Main,
     drawer: DrawerState,
     onRename: (ThreadSummary) -> Unit,
+    onDelete: (ThreadSummary) -> Unit,
     onNewThreadIn: (NewThreadTarget) -> Unit,
     onRenameOrchestrator: () -> Unit,
     act: (EnvironmentSession, suspend () -> Unit) -> Unit,
@@ -304,6 +313,7 @@ private fun SidebarHost(
     val mainNow by rememberUpdatedState(main)
     val actNow by rememberUpdatedState(act)
     val renameNow by rememberUpdatedState(onRename)
+    val deleteNow by rememberUpdatedState(onDelete)
     val pickNow by rememberUpdatedState(onNewThreadIn)
     val dataNow by rememberUpdatedState(data)
     val scopedNow by rememberUpdatedState(scoped)
@@ -361,6 +371,8 @@ private fun SidebarHost(
                 }
             },
             rename = { t -> renameNow(t) },
+            regenerateTitle = { t -> command(t) { s -> s.dispatch(Commands.regenerateTitle(t.id)) } },
+            delete = { t -> deleteNow(t) },
             toggleRead = { t ->
                 command(t) { s -> if (t.unread) s.visit(t.id, t.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis()) else s.dispatch(Commands.markUnread(t.id)) }
             },
@@ -493,6 +505,19 @@ fun BoxScope.RenameSheet(current: String, onDismiss: () -> Unit, title: String =
             actions = KeyboardActions(onDone = { if (valid) onSave(title.trim()) }),
         )
     }
+}
+
+/** T3's delete confirmation: the thread's title and that its history goes for good. */
+@Composable
+fun BoxScope.DeleteThreadSheet(title: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    Sheet(
+        onDismiss, "Delete thread \"$title\"?",
+        description = "This permanently clears conversation history for this thread.",
+        footer = {
+            CButton("Cancel", onClick = onDismiss)
+            CButton("Delete", kind = ButtonKind.DESTRUCTIVE, onClick = onDelete)
+        },
+    ) {}
 }
 
 /** The first run: nothing paired yet. */

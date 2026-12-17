@@ -613,11 +613,13 @@ private fun RowMenu(
                 }
                 MenuSeparator()
                 MenuItem("Rename thread", Icons.Pencil) { run(actions.rename) }
+                MenuItem("Regenerate title", Icons.Sparkles) { run(actions.regenerateTitle) }
                 if (t.unread || t.pill == StatusPill.READY) {
                     MenuItem(if (t.unread) "Mark read" else "Mark unread", if (t.unread) Icons.Eye else Icons.EyeOff) { run(actions.toggleRead) }
                 }
                 MenuSeparator()
                 MenuItem("Archive", Icons.Archive, enabled = t.pill != StatusPill.WORKING) { run(actions.archive) }
+                MenuItem("Delete", Icons.Trash2, destructive = true) { run(actions.delete) }
             }
         }
     }
