@@ -415,7 +415,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 footer = {
                     val env by session.env.collectAsStateWithLifecycle()
                     DeviceRow(env.label, live)
-                    if (summary?.pill == StatusPill.WAITING) {
+                    if (strip.visible && !stashOpen) {
+                        SubagentWaitingPill(strip, openChild, if (live && state.stoppableRunId != null) ({ act("Stopping") { thread.stop() } }) else null)
+                    } else if (summary?.pill == StatusPill.WAITING) {
                         WaitingPill("Waiting") { open, close ->
                             Menu(open, close, side = MenuSide.ABOVE, alignEnd = true, minWidth = 220.dp) {
                                 MenuLabel("Waiting on background work")

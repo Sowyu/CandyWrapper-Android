@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Subagents: inline cards in the parent, the strip over its composer (shut and open), and a provider-native child with its bar. */
+/** Subagents: inline lines in the parent, the strip over its composer (shut and open), and a provider-native child with its bar. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = PHONE)
 class SubagentShotTest {
@@ -29,6 +29,8 @@ class SubagentShotTest {
             providerInstanceId = if (i == 2) "codex" else "claude", title = n, model = if (i == 2) "gpt-6-astra" else if (i == 0) "claude-opus-5-5" else "claude-sonnet-5-5",
             status = statuses[i], startedAt = now - (16 - i) * 1_000L, completedAt = if (i >= 3) now - 2_000 else 0,
             effort = if (i == 2) "high" else "medium",
+            result = when (i) { 3 -> "Found two retries that drop their place."; 4 -> "The notes template is missing."; else -> null },
+            progress = if (i == 0) "Running the core suite" else null,
         )
     }
 
@@ -44,7 +46,7 @@ class SubagentShotTest {
 
     private fun host() = ThreadFixtures.host(open = false).also { it.subagents = records.associateBy { r -> r.id } }
 
-    private fun strip() = SubagentStrip.make(records, emptyMap(), setOf("run1"), null)
+    private fun strip() = SubagentStrip.make(records, emptyMap(), setOf("run1"), null).copy(parentWaiting = true)
 
     private fun parentShot(dark: Boolean, open: Boolean) = shot(if (open) "subagent-strip-open-phone" else "subagent-parent-phone", dark) {
         ThreadView(
@@ -55,7 +57,7 @@ class SubagentShotTest {
             ThreadShotTest.ThreadComposer(running = true, tray = true)
         }
     }
-    /** The same parent under Redesign: the cards follow its colours, and the strip floats as Redesign's card. */
+    /** The same parent under Redesign: mono glyphs and status words, and "Waiting on 3 subagents" under the composer in place of the strip. */
     private fun redesignShot(dark: Boolean) {
         wallClock = { Fixtures.NOW }
         captureRoboImage(
@@ -69,7 +71,13 @@ class SubagentShotTest {
                         state = parent, host = host(), workingSince = now - 23_000, working = true, onLoadOlder = {},
                     ) {
                         SubagentStripView(strip(), { id, slug -> ThreadFixtures.server.provider(id)?.model(slug)?.name }, onOpen = {}, onStop = {})
-                        ThreadShotTest.ThreadComposer(running = true, tray = true)
+                        Composer(
+                            text = "", onText = {}, settings = ComposerSettings(ThreadFixtures.model, "full-access", "default"), server = ThreadFixtures.server,
+                            running = true, canStop = true, files = emptyList(), busy = null, error = null, connected = true,
+                            onModel = {}, onRuntimeMode = {}, onTogglePlan = null, onAttach = {}, onRemoveFile = {}, onSend = {}, onQueue = null, onSteer = null,
+                            onStop = {}, onDismissError = {}, onStash = {}, onOpenStash = {},
+                            footer = { DeviceRow("anika-mbp", true); SubagentWaitingPill(strip(), {}, {}) },
+                        )
                     }
                 }
             }
