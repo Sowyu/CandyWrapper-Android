@@ -26,7 +26,7 @@ class MenuShotTest {
 
     private fun screen(name: String, dark: Boolean, content: @Composable () -> Unit) {
         compose.setContent {
-            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT) {
+            CandyTheme(if (dark) ThemeChoice.DARK else ThemeChoice.LIGHT, RedesignStyle(on = false)) {
                 Box(Modifier.fillMaxSize().background(Candy.colors.background)) { content() }
             }
         }
