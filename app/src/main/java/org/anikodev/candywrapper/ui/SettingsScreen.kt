@@ -78,6 +78,7 @@ fun SettingsScreen(graph: AppGraph, nav: Navigator) {
     val theme by graph.theme.collectAsStateWithLifecycle()
     val legacySidebar by graph.legacySidebar.value.collectAsStateWithLifecycle()
     val planMode by graph.planMode.value.collectAsStateWithLifecycle()
+    val steerFollowUps by graph.steerFollowUps.value.collectAsStateWithLifecycle()
     val workingSection by graph.workingSection.value.collectAsStateWithLifecycle()
     val style by graph.redesignStyle.collectAsStateWithLifecycle()
     val orchestrator by graph.orchestratorStore.config.collectAsStateWithLifecycle()
@@ -122,6 +123,15 @@ fun SettingsScreen(graph: AppGraph, nav: Navigator) {
                     onOrchestrator = { on -> graph.orchestratorStore.update { it.copy(enabled = on) } },
                     onOpenOrchestrator = { nav.push(Screen.OrchestratorSettings) },
                 )
+
+                GroupLabel("Composer")
+                Card {
+                    SwitchRow(
+                        "Steer follow-ups", steerFollowUps,
+                        detail = "Send during a run steers it. Off, Send queues the message for after the run. Hold Send for the other choice.",
+                        icon = Icons.CornerUpRight, onChange = graph.steerFollowUps::set,
+                    )
+                }
 
                 GroupLabel("Sidebar")
                 SidebarSettings(workingSection, graph.workingSection::set)

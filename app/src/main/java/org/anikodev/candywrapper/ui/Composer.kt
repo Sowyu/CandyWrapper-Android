@@ -240,6 +240,10 @@ fun Composer(
     footer: (@Composable RowScope.() -> Unit)? = null,
     onAttachFiles: (() -> Unit)? = null,
     onVoice: ((note: PickedFile, send: Boolean) -> Unit)? = null,
+    /** The composer holds a queued message: Send saves it (`queued-run.edit`) and shows a check. */
+    editingQueued: Boolean = false,
+    /** `followUpBehavior`: during a run Send steers instead of queueing, and the menu offers Queue. */
+    steerByDefault: Boolean = false,
 ) {
     val c = Candy.colors
     val images = LocalImages.current
@@ -397,13 +401,21 @@ fun Composer(
                         }
                     }
                 }
-                val stop = running && canStop && text.isBlank() && files.isEmpty()
+                // CandyWrapper `ComposerLogic.primaryAction`: the check while editing a queued message, Stop on an
+                // empty prompt during a run, else what Send does during the run: queue, or steer when that is the default.
+                val face = when {
+                    editingQueued -> SendFace.UPDATE
+                    running && canStop && text.isBlank() && files.isEmpty() -> SendFace.STOP
+                    running && onQueue != null -> if (steerByDefault && onSteer != null) SendFace.STEER else SendFace.QUEUE
+                    else -> SendFace.SEND
+                }
+                val stop = face == SendFace.STOP
                 Box {
-                    SendButton(stop, canSend, onClick = if (stop) onStop else onSend, onLongClick = if (onQueue != null && !stop && canSend) ({ menu = Picker.SEND }) else null)
+                    SendButton(face, canSend, onClick = if (stop) onStop else onSend, onLongClick = if (onQueue != null && !stop && !editingQueued && canSend) ({ menu = Picker.SEND }) else null)
                     Menu(menu == Picker.SEND, { menu = null }, side = MenuSide.ABOVE, alignEnd = true, minWidth = 240.dp) {
                         MenuLabel("Send during this run")
-                        onQueue?.let { MenuItem("Queue after this run", Icons.Clock, detail = "Starts when the current run finishes") { menu = null; it() } }
-                        onSteer?.let { MenuItem("Steer now", Icons.Zap, detail = "Redirects the run that is going") { menu = null; it() } }
+                        onQueue?.let { MenuItem("Queue", Icons.ListPlus, detail = "Starts when the current run finishes", selected = face == SendFace.QUEUE) { menu = null; it() } }
+                        onSteer?.let { MenuItem("Steer now", Icons.CornerUpRight, detail = "Sends into the run that is going", selected = face == SendFace.STEER) { menu = null; it() } }
                     }
                 }
             }
@@ -574,24 +586,37 @@ private fun AttachmentChip(f: PickedFile, onRemove: () -> Unit) {
     }
 }
 
+/** What the send button does now (CandyWrapper `ComposerLogic.PrimaryAction`). */
+enum class SendFace { SEND, STOP, QUEUE, STEER, UPDATE }
+
 /**
  * T3's send button: a 36dp circle in the send colour with a white arrow, muted while there is
- * nothing to send, and a red circle with a white square while Stop is what it does.
+ * nothing to send, and a red circle with a white square while Stop is what it does. During a run it
+ * shows what Send does there, list-plus to queue or corner-up-right to steer, and a check while it
+ * saves an edited queued message (ComposerPrimaryButton.swift).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SendButton(stop: Boolean, canSend: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+private fun SendButton(face: SendFace, canSend: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     val c = Candy.colors
+    val stop = face == SendFace.STOP
+    val label = when (face) {
+        SendFace.STOP -> "Stop"
+        SendFace.QUEUE -> "Queue"
+        SendFace.STEER -> "Steer"
+        SendFace.UPDATE -> "Update queued message"
+        SendFace.SEND -> "Send"
+    }
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier.size(44.dp).combinedClickable(
             source, null,
             enabled = stop || canSend, role = Role.Button,
-            onClickLabel = if (stop) "Stop" else "Send",
+            onClickLabel = label,
             onLongClickLabel = if (onLongClick != null) "Queue or steer" else null,
             onLongClick = onLongClick,
             onClick = onClick,
-        ).semantics { contentDescription = if (stop) "Stop the run" else "Send" },
+        ).semantics { contentDescription = if (stop) "Stop the run" else label },
         contentAlignment = Alignment.Center,
     ) {
         val fill = when {
@@ -603,8 +628,13 @@ private fun SendButton(stop: Boolean, canSend: Boolean, onClick: () -> Unit, onL
         val shape = if (c.redesign) RoundedCornerShape(Radius.md) else CircleShape
         val glyph = if (c.redesign && !stop) c.primaryForeground else Color.White
         Box(Modifier.size(if (c.redesign) 34.dp else 36.dp).pressScale(source).clip(shape).background(fill), contentAlignment = Alignment.Center) {
-            if (stop) Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
-            else Icon(Icons.ArrowUp, glyph, 18.dp)
+            when (face) {
+                SendFace.STOP -> Box(Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+                SendFace.QUEUE -> Icon(Icons.ListPlus, glyph, 16.dp)
+                SendFace.STEER -> Icon(Icons.CornerUpRight, glyph, 16.dp)
+                SendFace.UPDATE -> Icon(Icons.Check, glyph, 16.dp)
+                SendFace.SEND -> Icon(Icons.ArrowUp, glyph, 18.dp)
+            }
         }
     }
 }

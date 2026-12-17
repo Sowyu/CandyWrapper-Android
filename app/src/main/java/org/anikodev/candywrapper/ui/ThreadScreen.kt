@@ -80,6 +80,8 @@ import org.anikodev.candywrapper.core.sync.Commands
 import org.anikodev.candywrapper.core.model.InteractionModeChoice
 import org.anikodev.candywrapper.core.sync.ConnectionState
 import org.anikodev.candywrapper.core.sync.Delivery
+import org.anikodev.candywrapper.core.sync.QueueRules
+import org.anikodev.candywrapper.core.sync.QueuedMessage
 import org.anikodev.candywrapper.core.sync.EnvironmentSession
 import org.anikodev.candywrapper.core.sync.ThreadSession
 import org.anikodev.candywrapper.core.sync.TimelineItem
@@ -185,6 +187,40 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val planMode by graph.planMode.value.collectAsStateWithLifecycle()
     val provider = state.meta.model?.instanceId?.let(server::provider)
     val modeChoice = InteractionModeChoice.resolve(planMode, provider, state.meta.interactionMode)
+
+    // Send during a run queues, or steers with Settings > Steer follow-ups (T3's `followUpBehavior`).
+    val steerFollowUps by graph.steerFollowUps.value.collectAsStateWithLifecycle()
+    val sendDelivery = QueueRules.delivery(state.running, alternate = false, steerByDefault = steerFollowUps)
+
+    // A queued message open in the composer (CandyWrapper QueuedRunEdits): the draft waits aside and comes back after.
+    var editingRun by remember(threadId) { mutableStateOf<String?>(null) }
+    var asideDraft by remember(threadId) { mutableStateOf("") }
+    fun endEdit(keep: String = "") {
+        draft = listOf(asideDraft, keep).filter { it.isNotBlank() }.joinToString("\n\n")
+        asideDraft = ""
+        editingRun = null
+    }
+    fun beginEdit(q: QueuedMessage) {
+        if (editingRun == null) asideDraft = draft
+        editingRun = q.runId
+        draft = q.text
+    }
+    fun saveEdit() {
+        val run = editingRun ?: return
+        val text = draft.trim()
+        act("Updating queued message") {
+            thread.editQueued(run, text)
+            endEdit()
+        }
+    }
+    // The run left the queue (sent, started or removed) before a save: the edit's text stays in the composer.
+    LaunchedEffect(state.queued, editingRun, busy) {
+        val run = editingRun ?: return@LaunchedEffect
+        if (busy == null && state.phase == ThreadSession.Phase.LIVE && state.queued.none { it.runId == run }) {
+            endEdit(keep = draft)
+            error = "The queued message left the queue before the edit was saved. Your text is still in the composer."
+        }
+    }
 
     fun send(delivery: Delivery) {
         val text = draft.trim()
@@ -397,10 +433,15 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     onAnswer = { answers -> act(null) { thread.answer(pending.requestId, answers) } },
                     onDismiss = { act(null) { thread.dismissQuestion(pending.requestId) } })
                 pending != null -> ApprovalPanel(pending, busy != null || !live) { decision -> act(null) { thread.approve(pending.requestId, decision) } }
-                state.queued.isNotEmpty() -> QueuedList(state.queued, canSteer = state.stoppableRunId != null,
+                state.queued.isNotEmpty() -> QueuedList(state.queued, canSteer = live,
                     onSteer = { runId -> act(null) { thread.steerQueued(runId) } },
                     onCancel = { runId -> act(null) { thread.cancelQueued(runId) } },
-                    onResume = if (state.queueHeld && live) ({ act(null) { thread.resumeQueue() } }) else null)
+                    onResume = if (state.queueHeld && live) ({ act(null) { thread.resumeQueue() } }) else null,
+                    onEdit = { q -> if (busy == null) beginEdit(q) },
+                    onCancelEdit = { endEdit() },
+                    onReorder = { runId, before -> act(null) { thread.reorderQueued(runId, before) } },
+                    editingRunId = editingRun,
+                    busy = busy != null || !live)
             }
             Composer(
                 text = draft, onText = { draft = it },
@@ -419,9 +460,9 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 } else null,
                 onAttach = { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onAttachFiles = { pickFiles.launch(arrayOf("*/*")) },
-                onVoice = { note, now -> files += note; if (now) send(Delivery.AUTO) },
+                onVoice = { note, now -> files += note; if (now) send(sendDelivery) },
                 onRemoveFile = { files.remove(it) },
-                onSend = { send(Delivery.AUTO) },
+                onSend = { if (editingRun != null) saveEdit() else send(sendDelivery) },
                 onQueue = if (state.running) ({ send(Delivery.QUEUE) }) else null,
                 onSteer = if (state.running) ({ send(Delivery.STEER) }) else null,
                 onStop = { act("Stopping") { thread.stop() } },
@@ -432,6 +473,8 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                     else -> null
                 },
                 trayAbove = pending != null || state.queued.isNotEmpty() || stashOpen || strip.visible,
+                editingQueued = editingRun != null,
+                steerByDefault = steerFollowUps,
                 onStash = ::stashDraft,
                 stashCount = stashed.size,
                 onOpenStash = { stashOpen = !stashOpen },

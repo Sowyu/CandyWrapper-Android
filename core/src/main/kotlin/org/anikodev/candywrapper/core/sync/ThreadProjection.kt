@@ -10,6 +10,7 @@ import org.anikodev.candywrapper.core.json.str
 import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.TurnRow
 import org.anikodev.candywrapper.core.store.CachedThread
+import org.anikodev.candywrapper.core.media.ChatAttachment
 import org.anikodev.candywrapper.core.store.QueuedRun
 import org.anikodev.candywrapper.core.store.RunTurn
 import org.anikodev.candywrapper.core.model.RootTurnStatus
@@ -19,7 +20,41 @@ import org.anikodev.candywrapper.core.model.ThreadSummary
 import org.anikodev.candywrapper.core.store.ThreadMeta
 
 /** A message waiting behind the active run (protocol.md 8.6). */
-data class QueuedMessage(val runId: String, val position: Int, val text: String, val held: Boolean = false)
+data class QueuedMessage(val runId: String, val position: Int, val text: String, val held: Boolean = false, val images: List<ChatAttachment> = emptyList())
+
+/**
+ * The queued strip's rules, after CandyWrapper's `ComposerLogic` and client-runtime `threadWorkflows.ts`.
+ */
+object QueueRules {
+    /** A row's moves: the run it goes before, null for the end. A missing side cannot move. */
+    data class Moves(val up: Before?, val down: Before?)
+    data class Before(val runId: String?)
+
+    /**
+     * `queuedRunMoves` (threadWorkflows.ts:247-261): up goes before the run above; down goes before
+     * the run two below, or to the end. Null with fewer than two queued.
+     */
+    fun moves(runIds: List<String>, index: Int): Moves? {
+        if (runIds.size < 2 || index !in runIds.indices) return null
+        val up = if (index > 0) Before(runIds[index - 1]) else null
+        val down = if (index + 1 < runIds.size) Before(runIds.getOrNull(index + 2)) else null
+        return Moves(up, down)
+    }
+
+    /**
+     * `resolveComposerDispatchMode` (client-runtime composerDispatch.ts:13-23): during a run Send
+     * queues, or steers when [steerByDefault] (`followUpBehavior`); [alternate] is the menu's other
+     * choice. With nothing running the server starts the message at once.
+     */
+    fun delivery(running: Boolean, alternate: Boolean, steerByDefault: Boolean): Delivery = when {
+        !running -> Delivery.AUTO
+        steerByDefault != alternate -> Delivery.STEER
+        else -> Delivery.QUEUE
+    }
+
+    /** Past three queued, two show until "Show all" (QueuedRunsControl.tsx). */
+    fun visibleCount(total: Int, showAll: Boolean) = if (total > 3 && !showAll) 2 else total
+}
 
 /** An approval or question waiting for the user, from its turn item (protocol.md 8.3). */
 data class PendingRequest(val row: TurnRow) {
@@ -71,6 +106,8 @@ class ThreadProjection(val threadId: String) {
     private val runs = LinkedHashMap<String, String>()
     private val queue = HashMap<String, QueuedRun>()
     private val messages = HashMap<String, String>()
+    /** Image attachments of user messages, for the queued strip's thumbnails. ponytail: not cached, so a cold start shows them once live; add to LocalCache if that gap shows. */
+    private val images = HashMap<String, List<ChatAttachment>>()
     private val requests = HashMap<String, String>()
     private val checkpoints = HashMap<String, Int>()
     private val plans = HashMap<String, String>()
@@ -92,7 +129,7 @@ class ThreadProjection(val threadId: String) {
         cached.meta?.let { meta = it }
         runs.clear(); runs.putAll(cached.runs)
         queue.clear(); queue.putAll(cached.queue)
-        messages.clear(); messages.putAll(cached.queuedText)
+        messages.clear(); images.clear(); messages.putAll(cached.queuedText)
         requests.clear(); requests.putAll(cached.requests)
         checkpoints.clear(); checkpoints.putAll(cached.checkpoints)
         subagents.clear(); for (r in cached.subagents) subagents[r.id] = r
@@ -150,7 +187,7 @@ class ThreadProjection(val threadId: String) {
     fun queued(): List<QueuedMessage> = queue.entries
         .filter { runs[it.key] == "queued" }
         .sortedBy { it.value.position }
-        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty(), q.held) }
+        .map { (runId, q) -> QueuedMessage(runId, q.position, messages[q.messageId].orEmpty(), q.held, images[q.messageId].orEmpty()) }
 
     /** Stop held the queue and nothing runs: `queue.resume` releases it (protocol.md 8.5). */
     fun queueHeld(): Boolean = activeRunId() == null && queue.entries.any { runs[it.key] == "queued" && it.value.held }
@@ -217,7 +254,7 @@ class ThreadProjection(val threadId: String) {
         historyCursor = item.str("historyCursor")
         val projection = item.obj("projection") ?: return
         projection.obj("thread")?.let(::thread)
-        runs.clear(); queue.clear(); messages.clear(); requests.clear(); checkpoints.clear(); subagents.clear(); runTurns.clear()
+        runs.clear(); queue.clear(); messages.clear(); images.clear(); requests.clear(); checkpoints.clear(); subagents.clear(); runTurns.clear()
         plans.clear()
         rootTurn = null
         projection.arr("runs")?.forEach { (it as? JsonObject)?.let(::run) }
@@ -301,7 +338,9 @@ class ThreadProjection(val threadId: String) {
         if (o.str("role") != "user") return false
         val id = o.str("id") ?: return false
         val text = o.str("text") ?: return false
-        return messages.put(id, text) != text && queue.values.any { it.messageId == id }
+        val pictures = ChatAttachment.list(o).filter { it.isImage }
+        val imagesChanged = (if (pictures.isEmpty()) images.remove(id) else images.put(id, pictures)).orEmpty() != pictures
+        return (messages.put(id, text) != text || imagesChanged) && queue.values.any { it.messageId == id }
     }
 
     private fun request(o: JsonObject): Boolean {
