@@ -123,6 +123,57 @@ class ImageStore(cacheDir: File, private val open: ((String) -> java.io.InputStr
         }
     }
 
+    /**
+     * Streams a video, sound or page from where it lives into [block], for Save and Share. Nothing
+     * is cached: a video can be hundreds of megabytes. Null when it cannot be read.
+     */
+    suspend fun <T> stream(ref: ImageRef, url: suspend () -> HttpUrl, block: (java.io.InputStream) -> T): T? = withContext(Dispatchers.IO) {
+        try {
+            when {
+                ref is ImageRef.Local -> runCatching { open?.invoke(ref.uri) }.getOrNull()?.use(block)
+                ref is ImageRef.Direct && ref.url.startsWith("data:", ignoreCase = true) -> {
+                    val comma = ref.url.indexOf(',')
+                    if (comma < 0 || !ref.url.substring(0, comma).endsWith(";base64", ignoreCase = true)) null
+                    else Base64.decode(ref.url.substring(comma + 1), Base64.DEFAULT).inputStream().use(block)
+                }
+                else -> {
+                    val target = if (ref is ImageRef.Direct) ref.url.toHttpUrlOrNull() ?: return@withContext null else url()
+                    val media = downloads.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+                    media.newCall(Request.Builder().url(target).build()).await().use { r -> if (r.isSuccessful) r.body.byteStream().use(block) else null }
+                }
+            }
+        } catch (e: IOException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** A video's first frame in memory, if [poster] read it before. */
+    fun cachedPoster(key: String): Bitmap? = memory.get("poster:$key")
+
+    /**
+     * A video's first frame at most [px] on its long side, read from [url] by the platform's
+     * retriever (which fetches only the bytes it needs), for the poster before playback.
+     */
+    suspend fun poster(key: String, url: String, px: Int): Bitmap? = withContext(io) {
+        memory.get("poster:$key")?.let { return@withContext it }
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            if (url.startsWith("file:")) retriever.setDataSource(java.net.URI(url).path) else retriever.setDataSource(url, emptyMap())
+            val frame = retriever.getFrameAtTime(0) ?: return@withContext null
+            val scale = minOf(1f, px.toFloat() / maxOf(frame.width, frame.height))
+            val sized = if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true).also { frame.recycle() } else frame
+            recordSize(key, sized.width, sized.height)
+            memory.put("poster:$key", sized)
+            sized
+        } catch (e: RuntimeException) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
     private fun decode(file: File, key: String, px: Int): Bitmap? = try {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
             val w = info.size.width

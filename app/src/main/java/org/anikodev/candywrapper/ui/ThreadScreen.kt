@@ -337,7 +337,10 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
     val compactable = remember(state.items) { SlashMenu.hasCompactableConversation(state.items.asSequence().filterIsInstance<TimelineRow>().map { it.row }) }
 
     var viewing by remember(threadId) { mutableStateOf<ViewerState?>(null) }
-    val images = remember(session, threadId) { SessionImages(graph.images, session, threadId) { items, index -> viewing = ViewerState(items, index) } }
+    var playing by remember(threadId) { mutableStateOf<MediaViewerState?>(null) }
+    val images = remember(session, threadId) {
+        SessionImages(graph.images, session, threadId, { items, index -> viewing = ViewerState(items, index) }) { item, at -> playing = MediaViewerState(item, at) }
+    }
     val headerExtras = rememberHeaderExtras(session, threadId, state, summary, shell, openChild)
 
     CompositionLocalProvider(LocalImages provides images, LocalHeaderExtras provides headerExtras) { Box(Modifier.fillMaxSize()) {
@@ -513,6 +516,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             }
         }
         viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
+        playing?.let { m -> MediaViewerDialog(m) { playing = null } }
     } }
 }
 
@@ -757,7 +761,10 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     }
 
     var viewing by remember { mutableStateOf<ViewerState?>(null) }
-    val images = remember(session) { SessionImages(graph.images, session, null) { items, index -> viewing = ViewerState(items, index) } }
+    var playing by remember { mutableStateOf<MediaViewerState?>(null) }
+    val images = remember(session) {
+        SessionImages(graph.images, session, null, { items, index -> viewing = ViewerState(items, index) }) { item, at -> playing = MediaViewerState(item, at) }
+    }
 
     fun startThread() {
         val m = model ?: return
@@ -846,6 +853,7 @@ fun NewThreadScreen(graph: AppGraph, nav: Navigator, envId: String, projectId: S
     }
     }
     viewing?.let { v -> ImageViewerDialog(v) { viewing = null } }
+    playing?.let { m -> MediaViewerDialog(m) { playing = null } }
     }
 }
 

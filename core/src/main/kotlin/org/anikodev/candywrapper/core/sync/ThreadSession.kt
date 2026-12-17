@@ -445,7 +445,7 @@ class ThreadSession internal constructor(
 
         /**
          * Folds runs of two or more tool rows into a [ToolGroup] keyed by its first row, and runs of subagent
-         * rows into a [SubagentGroup].
+         * rows into a [SubagentGroup]. An `html_render` row with its page breaks a run and stands alone.
          */
         fun groupRows(rows: List<TimelineRow>): List<TimelineItem> {
             val out = ArrayList<TimelineItem>(rows.size)
@@ -458,7 +458,8 @@ class ThreadSession internal constructor(
                     i = j
                     continue
                 }
-                while (j < rows.size && rows[j].kind == RowKind.TOOL) j++
+                // A published page stays out of the fold, as T3 draws it as its own timeline row.
+                while (j < rows.size && rows[j].kind == RowKind.TOOL && rows[j].row.htmlPage == null) j++
                 when {
                     j - i >= 2 -> { out += ToolGroup("tools:" + rows[i].key, rows.subList(i, j).toList()); i = j }
                     else -> { out += rows[i]; i++ }

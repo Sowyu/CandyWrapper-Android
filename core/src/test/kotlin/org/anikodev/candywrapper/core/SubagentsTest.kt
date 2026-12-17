@@ -190,4 +190,13 @@ class SubagentsTest {
         assertEquals("a-thread", group.rows.first().row.childThreadId)
         assertEquals("Inspect a", group.rows.first().row.title)
     }
+
+    @Test fun publishedPagesStayOutOfToolFolds() {
+        fun tool(id: String) = TimelineRow(TurnRow.fromItem(json("""{"id":"$id","type":"command_execution","status":"completed","ordinal":0,"input":"ls"}"""))!!, null)
+        val page = TimelineRow(TurnRow.fromItem(json(
+            """{"id":"p","type":"dynamic_tool","status":"completed","ordinal":0,"toolName":"html_render","output":{"structuredContent":{"htmlRender":{"attachmentId":"a","title":"Chart","height":300}}}}""",
+        ))!!, null)
+        val items = ThreadSession.groupRows(listOf(tool("a"), tool("b"), page, tool("c")))
+        assertEquals(listOf("tools:a", "p", "c"), items.map { it.key })
+    }
 }
