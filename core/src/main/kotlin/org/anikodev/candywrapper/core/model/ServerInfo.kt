@@ -77,8 +77,20 @@ data class ModelSelection(val instanceId: String, val model: String, val options
 
 data class OptionChoice(val id: String, val label: String, val isDefault: Boolean)
 
-/** A model's option: `select` has [choices], `boolean` has none. */
-data class OptionDescriptor(val id: String, val label: String, val type: String, val choices: List<OptionChoice>) {
+/**
+ * A model's option: `select` has [choices], `boolean` has none. [promptInjectedValues] are select
+ * values the prompt carries instead of the option, Claude's "ultrathink" (contracts `model.ts:29`).
+ */
+data class OptionDescriptor(
+    val id: String,
+    val label: String,
+    val type: String,
+    val choices: List<OptionChoice>,
+    val promptInjectedValues: List<String> = emptyList(),
+) {
+    /** client-runtime `selectableProviderOptionChoices`: pickers never offer a prompt-injected value. */
+    val selectableChoices: List<OptionChoice> get() = choices.filterNot { it.id in promptInjectedValues }
+
     val defaultChoice: OptionChoice? get() = choices.firstOrNull { it.isDefault } ?: choices.firstOrNull()
 
     /** The choice [selection] holds, else the default: a value the model no longer lists reads as the default. */
@@ -257,6 +269,7 @@ data class ServerInfo(
                             val co = c as? JsonObject ?: return@mapNotNull null
                             OptionChoice(co.str("id") ?: return@mapNotNull null, co.str("label") ?: co.str("id")!!, co.bool("isDefault") == true)
                         },
+                        promptInjectedValues = dobj.arr("promptInjectedValues").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } },
                     )
                 }
                 ModelInfo(slug, mo.str("name") ?: slug, options)
