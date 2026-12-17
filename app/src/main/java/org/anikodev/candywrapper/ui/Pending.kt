@@ -25,9 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -66,32 +64,14 @@ const val APPROVAL_LOCK = "Resolve this approval request to continue"
 @Composable
 fun ComposerTray(modifier: Modifier = Modifier, border: Color = Candy.colors.border, fill: Color = Candy.colors.card, content: @Composable ColumnScope.() -> Unit) {
     val c = Candy.colors
-    if (c.redesign) {
-        // Redesign attaches nothing to the composer: the tray floats as its own card, 8dp above it.
-        val card = RoundedCornerShape(Radius.xl)
-        val tinted = border != c.border
-        Column(
-            modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap)
-                .floating(card).clip(card).background(if (fill != c.card) fill else Color.Transparent)
-                .let { if (tinted) it.border(1.dp, border, card) else it }
-                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
-            content = content,
-        )
-        return
-    }
-    val shape = RoundedCornerShape(topStart = Radius.xl + 2.dp, topEnd = Radius.xl + 2.dp)
-    val background = Candy.colors.card
+    // A neutral tray (queue, subagents, stash) draws no box or outline: its rows sit straight above the composer.
+    // Only a tinted tray, an approval's warning, keeps a card so its colour reads.
+    val tinted = border != c.border || fill != c.card
+    val shape = RoundedCornerShape(Radius.xl)
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 32.dp).clip(shape).background(Candy.colors.card).background(fill)
-            .border(1.dp, border, shape)
-            // Top and sides only: the composer's top edge closes the tray, so its own bottom line is painted over.
-            .drawWithContent {
-                drawContent()
-                val w = 1.dp.toPx()
-                drawRect(background, Offset(w, size.height - w), Size(size.width - 2 * w, w))
-                drawRect(fill, Offset(w, size.height - w), Size(size.width - 2 * w, w))
-            }
-            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp + if (c.redesign) Pill.inset else 4.dp).padding(bottom = 6.dp)
+            .let { if (tinted) it.clip(shape).background(fill).border(1.dp, border, shape) else it }
+            .padding(start = 14.dp, end = 8.dp, top = if (tinted) 10.dp else 4.dp, bottom = if (tinted) 8.dp else 0.dp),
         content = content,
     )
 }
