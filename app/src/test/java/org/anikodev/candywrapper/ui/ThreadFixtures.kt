@@ -97,7 +97,7 @@ object ThreadFixtures {
             ProviderInfo(
                 "claude", "Claude", "claudeAgent", true,
                 listOf(
-                    ModelInfo("claude-opus-5-5", "Claude Opus 5.5", listOf(OptionDescriptor("effort", "Effort", "select", listOf(OptionChoice("low", "Low", false), OptionChoice("medium", "Medium", true), OptionChoice("high", "High", false))))),
+                    ModelInfo("claude-opus-5-5", "Claude Opus 5.5", listOf(OptionDescriptor("effort", "Effort", "select", listOf(OptionChoice("low", "Low", false), OptionChoice("medium", "Medium", true), OptionChoice("high", "High", false), OptionChoice("ultrathink", "Ultrathink", false)), promptInjectedValues = listOf("ultrathink")))),
                     ModelInfo("claude-sonnet-5-5", "Claude Sonnet 5.5", emptyList()),
                 ),
                 showInteractionModeToggle = true, runtimeModes = emptyList(),

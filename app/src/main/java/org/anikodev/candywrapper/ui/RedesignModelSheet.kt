@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -54,6 +55,7 @@ import org.anikodev.candywrapper.core.model.OptionDescriptor
 import org.anikodev.candywrapper.core.model.OptionValue
 import org.anikodev.candywrapper.core.model.ProviderInfo
 import org.anikodev.candywrapper.core.model.ServerInfo
+import org.anikodev.candywrapper.core.model.Ultrathink
 
 /**
  * Redesign's model picker as a phone sheet, after the Mac's docked detail layout (ModelPickerView
@@ -63,10 +65,14 @@ import org.anikodev.candywrapper.core.model.ServerInfo
  * Older models fold are left out; docs/design.md says why.
  *
  * It rises from the bottom over 200 ms. A model or an effort level picks and closes; a switch trait
- * toggles in place. A tap on the scrim or Back closes it.
+ * toggles in place. A tap on the scrim or Back closes it. Claude's Ultrathink is a switch that edits
+ * [prompt] through [onPrompt], not a level.
  */
 @Composable
-fun RedesignModelSheet(server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit) {
+fun RedesignModelSheet(
+    server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit,
+    prompt: String = "", onPrompt: (String) -> Unit = {},
+) {
     val c = Candy.colors
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     // The exit runs first; the caller drops the sheet once it has finished.
@@ -126,7 +132,7 @@ fun RedesignModelSheet(server: ServerInfo, settings: ComposerSettings, onModel: 
                             }
                         }
                     }
-                    TraitRows(server, settings, onModel, close)
+                    TraitRows(server, settings, onModel, prompt, onPrompt, close)
                 }
             }
         }
@@ -191,45 +197,74 @@ private fun ModelRow(p: ProviderInfo, name: String, selected: Boolean, onClick: 
 /**
  * The selected model's traits under the list: each select as the Mac's row of levels (effort's
  * Low Medium High), a switch trait as a row with its switch. Nothing shows for a model without options.
+ * Ultrathink heads the switches when the effort offers it; while on, no level is lit.
  */
 @Composable
-private fun TraitRows(server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, close: () -> Unit) {
+private fun TraitRows(
+    server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit,
+    prompt: String, onPrompt: (String) -> Unit, close: () -> Unit,
+) {
     val model = settings.model ?: return
     val options = server.provider(model.instanceId)?.model(model.model)?.options.orEmpty()
     val selects = options.filter { it.type != "boolean" }
-    for (d in selects) Levels(d, model, labelled = selects.size > 1) { onModel(model.withOption(OptionValue(d.id, text = it))); close() }
+    val primary = options.firstOrNull { it.type == "select" }
+    val ultrathink = Ultrathink.active(options, prompt)
+    val locked = ultrathink && Ultrathink.inBody(prompt)
+    if (locked) UltrathinkLockedNote(Modifier.padding(horizontal = 10.dp))
+    for (d in selects) {
+        val effort = d === primary
+        Levels(d, model, labelled = selects.size > 1, lit = !(effort && ultrathink), enabled = !(effort && locked)) {
+            // client-runtime `getTraitSelectChange`: a level replaces the prompt's Ultrathink prefix.
+            if (effort && ultrathink) onPrompt(Ultrathink.stripPrefix(prompt))
+            onModel(model.withOption(OptionValue(d.id, text = it)))
+            close()
+        }
+    }
     val flags = options.filter { it.type == "boolean" }
-    if (flags.isNotEmpty()) ListCard(Modifier.fillMaxWidth()) {
+    val offered = Ultrathink.offered(options)
+    if (flags.isNotEmpty() || offered) ListCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(4.dp)) {
+            if (offered) SwitchTrait("Ultrathink", ultrathink, enabled = !locked && (ultrathink || Ultrathink.canTurnOn(prompt))) {
+                onPrompt(Ultrathink.toggle(prompt, !ultrathink))
+            }
             for (d in flags) {
                 val on = model.option(d.id)?.flag == true
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.md))
-                        .clickable(role = Role.Switch, onClickLabel = d.label) { onModel(model.withOption(OptionValue(d.id, flag = !on))) }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Txt(d.label, CandyType.sm, Candy.colors.foreground, maxLines = 1, modifier = Modifier.weight(1f))
-                    Switch(on)
-                }
+                SwitchTrait(d.label, on) { onModel(model.withOption(OptionValue(d.id, flag = !on))) }
             }
         }
     }
 }
 
-/** A select trait's choices side by side, the current one on the hover fill (the bottom row of 13-model-picker). */
 @Composable
-private fun Levels(d: OptionDescriptor, model: ModelSelection, labelled: Boolean, onPick: (String) -> Unit) {
+private fun SwitchTrait(label: String, on: Boolean, enabled: Boolean = true, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(Radius.md))
+            .clickable(enabled = enabled, role = Role.Switch, onClickLabel = label, onClick = onToggle)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.64f }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Txt(label, CandyType.sm, Candy.colors.foreground, maxLines = 1, modifier = Modifier.weight(1f))
+        Switch(on)
+    }
+}
+
+/**
+ * A select trait's choices side by side, the current one on the hover fill (the bottom row of 13-model-picker).
+ * Prompt-injected values are left out; [lit] false lights none, [enabled] false locks the row.
+ */
+@Composable
+private fun Levels(d: OptionDescriptor, model: ModelSelection, labelled: Boolean, lit: Boolean = true, enabled: Boolean = true, onPick: (String) -> Unit) {
     val c = Candy.colors
-    val current = d.current(model)?.id
-    ListCard(Modifier.fillMaxWidth()) {
+    val current = d.current(model)?.id?.takeIf { lit }
+    ListCard(Modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.64f }) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (labelled) Txt(d.label, CandyType.xsMedium, c.mutedForeground, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
-            for (choice in d.choices) {
+            for (choice in d.selectableChoices) {
                 val on = choice.id == current
                 Box(
                     Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.md)).background(if (on) c.accent else Color.Transparent)
-                        .clickable(role = Role.RadioButton, onClickLabel = "${d.label} ${choice.label}") { onPick(choice.id) }
+                        .clickable(enabled = enabled, role = Role.RadioButton, onClickLabel = "${d.label} ${choice.label}") { onPick(choice.id) }
                         .semantics { selected = on }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,

@@ -92,6 +92,7 @@ import kotlinx.coroutines.withContext
 import org.anikodev.candywrapper.core.model.ModelSelection
 import org.anikodev.candywrapper.core.model.OptionValue
 import org.anikodev.candywrapper.core.model.ServerInfo
+import org.anikodev.candywrapper.core.model.Ultrathink
 
 /** The thread's model and modes as the composer shows them. */
 data class ComposerSettings(val model: ModelSelection?, val runtimeMode: String, val interactionMode: String)
@@ -144,10 +145,12 @@ fun providerIcon(driver: String?): Pair<ImageVector, Color> = when (driver) {
     else -> Icons.BrandClaudeAI to Color.Unspecified
 }
 
-/** The current choice of the model's first select option, usually reasoning effort. */
-private fun optionLabel(server: ServerInfo, model: ModelSelection?): String? {
+/** The current choice of the model's first select option, usually reasoning effort; "Ultrathink" while the prompt sets it. */
+private fun optionLabel(server: ServerInfo, model: ModelSelection?, prompt: String): String? {
     model ?: return null
-    val descriptor = server.provider(model.instanceId)?.model(model.model)?.options?.firstOrNull { it.type == "select" } ?: return null
+    val options = server.provider(model.instanceId)?.model(model.model)?.options.orEmpty()
+    val descriptor = options.firstOrNull { it.type == "select" } ?: return null
+    if (Ultrathink.active(options, prompt)) return "Ultrathink"
     return descriptor.current(model)?.label ?: descriptor.label
 }
 
@@ -451,10 +454,11 @@ fun Composer(
             Row(Modifier.fillMaxWidth().padding(horizontal = if (c.redesign) Pill.inset else 0.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box {
                     ModelPill(
-                        server, settings, provider?.driver, enabled = server.providers.isNotEmpty() && locked == null, open = menu == Picker.MODEL,
+                        server, settings, text, provider?.driver, enabled = server.providers.isNotEmpty() && locked == null, open = menu == Picker.MODEL,
                         nameMax = if (narrow) 72.dp else 120.dp,
                     ) { menu = Picker.MODEL }
-                    ModelMenu(menu == Picker.MODEL, server, settings, onModel) { menu = null }
+                    // The Ultrathink switch and an effort pick rewrite the prompt's prefix.
+                    ModelMenu(menu == Picker.MODEL, server, settings, onModel, text, { field.setTextAndPlaceCursorAtEnd(it) }) { menu = null }
                 }
                 if (footer != null && c.redesign) footer()
             }
@@ -474,7 +478,7 @@ fun shortModelName(name: String) = name.removePrefix("Claude ")
  * ghost chip.
  */
 @Composable
-private fun ModelPill(server: ServerInfo, settings: ComposerSettings, driver: String?, enabled: Boolean, open: Boolean, nameMax: Dp, onClick: () -> Unit) {
+private fun ModelPill(server: ServerInfo, settings: ComposerSettings, prompt: String, driver: String?, enabled: Boolean, open: Boolean, nameMax: Dp, onClick: () -> Unit) {
     val c = Candy.colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -482,7 +486,7 @@ private fun ModelPill(server: ServerInfo, settings: ComposerSettings, driver: St
     // Redesign draws Claude's spark white, like the rest of its chips.
     val tint = if (c.redesign && brandTint == Color.Unspecified) c.foreground else brandTint
     val name = shortModelName(modelLabel(server, settings.model))
-    val effort = optionLabel(server, settings.model)
+    val effort = optionLabel(server, settings.model, prompt)
     val text = when {
         !enabled -> c.mutedForeground.copy(alpha = 0.64f)
         pressed || open -> c.foreground
@@ -678,9 +682,12 @@ private fun PlanToggle(on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
 
 /** T3's model picker (13-model-picker): models grouped by provider, each with its glyph. */
 @Composable
-private fun ModelMenu(open: Boolean, server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit) {
+private fun ModelMenu(
+    open: Boolean, server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit,
+    prompt: String, onPrompt: (String) -> Unit, onDismiss: () -> Unit,
+) {
     if (Candy.redesign) {
-        if (open) RedesignModelSheet(server, settings, onModel, onDismiss)
+        if (open) RedesignModelSheet(server, settings, onModel, onDismiss, prompt, onPrompt)
         return
     }
     Menu(open, onDismiss, side = MenuSide.ABOVE, minWidth = 260.dp) {
@@ -698,15 +705,24 @@ private fun ModelMenu(open: Boolean, server: ServerInfo, settings: ComposerSetti
                 }
             }
         }
-        OptionItems(server, settings, onModel, onDismiss)
+        OptionItems(server, settings, onModel, prompt, onPrompt, onDismiss)
     }
 }
 
-/** The traits (41-traits-picker) under the models in the model menu: each of the model's options, effort first. */
+/**
+ * The traits (41-traits-picker) under the models in the model menu: each of the model's options, effort first.
+ * A prompt-injected effort (Claude's Ultrathink) is a switch under the levels instead of a level.
+ */
 @Composable
-private fun OptionItems(server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit, onDismiss: () -> Unit) {
+private fun OptionItems(
+    server: ServerInfo, settings: ComposerSettings, onModel: (ModelSelection) -> Unit,
+    prompt: String, onPrompt: (String) -> Unit, onDismiss: () -> Unit,
+) {
     val model = settings.model ?: return
     val options = server.provider(model.instanceId)?.model(model.model)?.options.orEmpty()
+    val primary = options.firstOrNull { it.type == "select" }
+    val ultrathink = Ultrathink.active(options, prompt)
+    val locked = ultrathink && Ultrathink.inBody(prompt)
     for (d in options) {
         MenuSeparator()
         MenuLabel(d.label)
@@ -714,11 +730,20 @@ private fun OptionItems(server: ServerInfo, settings: ComposerSettings, onModel:
             val on = model.option(d.id)?.flag == true
             MenuItem(if (on) "On" else "Off", trailing = { Switch(on) }) { onModel(model.withOption(OptionValue(d.id, flag = !on))) }
         } else {
-            val current = d.current(model)?.id
-            for (choice in d.choices) {
-                MenuItem(choice.label, selected = choice.id == current, trailing = if (choice.isDefault) ({ DefaultTag() }) else null) {
+            val effort = d === primary
+            if (effort && locked) UltrathinkLockedNote(Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            val current = if (effort && ultrathink) null else d.current(model)?.id
+            for (choice in d.selectableChoices) {
+                MenuItem(choice.label, selected = choice.id == current, enabled = !(effort && locked), trailing = if (choice.isDefault) ({ DefaultTag() }) else null) {
+                    // client-runtime `getTraitSelectChange`: a level replaces the prompt's Ultrathink prefix.
+                    if (effort && ultrathink) onPrompt(Ultrathink.stripPrefix(prompt))
                     onModel(model.withOption(OptionValue(d.id, text = choice.id)))
                     onDismiss()
+                }
+            }
+            if (effort && d.promptInjectedValues.isNotEmpty()) {
+                MenuItem("Ultrathink", enabled = !locked && (ultrathink || Ultrathink.canTurnOn(prompt)), trailing = { Switch(ultrathink) }) {
+                    onPrompt(Ultrathink.toggle(prompt, !ultrathink))
                 }
             }
         }
@@ -741,6 +766,12 @@ private fun AccessItems(server: ServerInfo, settings: ComposerSettings, plain: B
         if (plain) MenuItem(runtimeModeLabel(mode), selected = mode == settings.runtimeMode) { onPick(mode) }
         else MenuItem(runtimeModeLabel(mode), runtimeModeIcon(mode), detail = runtimeModeDetail(mode), selected = mode == settings.runtimeMode) { onPick(mode) }
     }
+}
+
+/** T3's note while the prompt's own text names ultrathink, which pins the effort (ComposerModelEffort.tsx `ULTRATHINK_IN_BODY_NOTE`). */
+@Composable
+internal fun UltrathinkLockedNote(modifier: Modifier = Modifier) {
+    Txt("Your prompt contains \"ultrathink\" in the text. Remove it to change this option.", CandyType.xs, Candy.colors.mutedForeground, modifier = modifier)
 }
 
 /**

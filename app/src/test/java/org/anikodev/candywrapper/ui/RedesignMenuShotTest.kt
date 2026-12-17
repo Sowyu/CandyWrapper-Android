@@ -57,6 +57,8 @@ class RedesignMenuShotTest {
     @Test fun pickerDark() = picker(true)
     @Config(qualifiers = TABLET) @Test fun pickerTabletLight() = picker(false, "model-picker-tablet")
     @Config(qualifiers = TABLET) @Test fun pickerTabletDark() = picker(true, "model-picker-tablet")
+    /** The prompt's "Ultrathink:" prefix turns the switch on and lights no level. */
+    @Test fun pickerUltrathinkDark() = picker(true, "model-picker-ultrathink-phone", text = "Ultrathink:\nFix the flaky test")
 
     /** The slash command menu on the frosted popover. */
     @Test fun slashLight() = picker(false, "slash-menu-phone", text = "/", menu = null)
