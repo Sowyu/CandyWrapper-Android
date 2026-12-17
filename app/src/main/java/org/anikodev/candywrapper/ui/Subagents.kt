@@ -180,6 +180,25 @@ fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
     }
 }
 
+/** "Back to parent" over a subagent's composer, styled as [SubagentsPill]: the up-left arrow and its label. */
+@Composable
+fun BackToParentPill(onClick: () -> Unit) {
+    val c = Candy.colors
+    val shape = RoundedCornerShape(Radius.md)
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(
+        Modifier.height(Pill.height).let { if (c.redesign) it.floating(shape) else it.clip(shape).background(c.card).border(1.dp, c.border, shape) }
+            .clickable(source, null, role = Role.Button, onClickLabel = "Open parent thread", onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.ArrowUpLeft, if (pressed) c.foreground else c.mutedForeground, 14.dp)
+        Txt("Back to parent", CandyType.xsMedium, if (pressed) c.foreground else c.secondaryLabel, maxLines = 1)
+    }
+}
+
 /**
  * The Agents sheet (T3's phone `ThreadAgentsScreen` as a sheet): X and "Agents" on top, then a row per subagent split by
  * hairlines. A row reads status dot, title, "· Working" and the time on its first line, the provider glyph and

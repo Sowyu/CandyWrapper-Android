@@ -372,7 +372,7 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             onDiff = { d -> nav.push(Screen.Diff(envId, threadId, d.checkpointId, d.title)) },
             banner = parentId?.let { id -> { ParentLink(shell.find(envId, id)?.title ?: "Parent thread", ::openParent) } },
             pullRequest = summary?.pullRequest,
-            floatingTop = if (strip.rows.isNotEmpty() && !stashOpen && state.lineage?.providerNative != true) Pill.height + Pill.gap else 0.dp,
+            floatingTop = if ((parentId != null || strip.rows.isNotEmpty()) && !stashOpen && state.lineage?.providerNative != true) Pill.height + Pill.gap else 0.dp,
             menu = { close ->
                 MenuItem("Rename thread", Icons.Pencil, enabled = live) { close(); renaming = true }
                 MenuItem("Regenerate title", Icons.Sparkles, enabled = live) { close(); act(null) { session.dispatch(Commands.regenerateTitle(threadId)) } }
@@ -418,8 +418,12 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
                 )
                 return@ThreadView
             }
-            if (strip.rows.isNotEmpty() && !stashOpen) {
-                Box(Modifier.fillMaxWidth().padding(bottom = Pill.gap), contentAlignment = Alignment.Center) { SubagentsPill(strip) { agentsOpen = true } }
+            // A subagent's way back up, and the agents pill, float over the thread above the composer.
+            if ((parentId != null || strip.rows.isNotEmpty()) && !stashOpen) {
+                Row(Modifier.fillMaxWidth().padding(bottom = Pill.gap), horizontalArrangement = Arrangement.spacedBy(Pill.gap, Alignment.CenterHorizontally)) {
+                    if (parentId != null) BackToParentPill { openParent() }
+                    if (strip.rows.isNotEmpty()) SubagentsPill(strip) { agentsOpen = true }
+                }
             }
             // Stash rides at the top of the stack; a request or the queue sits right on the composer (CandyWrapper f8ddfbf5).
             if (stashOpen && pending == null) {
