@@ -185,8 +185,9 @@ fun SubagentsPill(strip: SubagentStrip, onClick: () -> Unit) {
         }
         for ((driver, count) in groups) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                val (glyph, color) = providerIcon(driver)
-                Icon(glyph, if (color == Color.Unspecified) color else tint, 12.dp)
+                val glyph = providerIcon(driver).first
+                // Muted like the Mac's pill (ProviderIcon in mutedForeground), not the brand colour.
+                Icon(glyph, tint, 12.dp)
                 Txt("$count", CandyType.xsMedium.merge(Tabular), if (pressed) c.foreground else c.secondaryLabel, maxLines = 1)
             }
         }

@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -420,10 +421,13 @@ fun ThreadScreen(graph: AppGraph, nav: Navigator, envId: String, threadId: Strin
             }
             // A subagent's way back up, and the agents pill, float over the thread above the composer.
             if ((parentId != null || strip.rows.isNotEmpty()) && !stashOpen) {
-                // Back to parent at the left, the agents pill at the right like the Mac's; Scroll to bottom floats between.
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap)) {
+                // Back to parent at the left; Scroll to end, then the agents pill, at the right like the Mac's Redesign.
+                val toEnd = LocalScrollToEnd.current
+                DisposableEffect(toEnd) { toEnd?.inRow = true; onDispose { toEnd?.inRow = false } }
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp + Pill.inset, end = 12.dp + Pill.inset, bottom = Pill.gap), horizontalArrangement = Arrangement.spacedBy(Pill.gap)) {
                     if (parentId != null) BackToParentPill { openParent() }
                     Spacer(Modifier.weight(1f))
+                    toEnd?.action?.let { ScrollToEndPill(it) }
                     if (strip.rows.isNotEmpty()) SubagentsPill(strip) { agentsOpen = true }
                 }
             }
@@ -633,7 +637,8 @@ fun ThreadView(
         // so the newest row can still scroll clear of them.
         var bottomPx by remember { mutableIntStateOf(0) }
         val bottomInset = with(LocalDensity.current) { bottomPx.toDp() }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        val toEnd = remember { ScrollToEnd() }
+        Box(Modifier.weight(1f).fillMaxWidth()) { CompositionLocalProvider(LocalScrollToEnd provides toEnd) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val side = maxOf(16.dp, (maxWidth - ChatLaneWidth) / 2)
                 if (state.items.isEmpty()) {
@@ -645,7 +650,36 @@ fun ThreadView(
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }, contentAlignment = Alignment.BottomCenter) {
                 Column(Modifier.widthIn(max = ChatLaneWidth + 24.dp).fillMaxWidth(), content = bottom)
             }
-        }
+        } }
+    }
+}
+
+/**
+ * The timeline's "Scroll to end" for the pill row above the composer. The row shows it just left of the agents
+ * pill, as the Mac's Redesign does (lazyScrollToEndPill), and sets [inRow] while it does; otherwise the timeline
+ * floats it at the right end of where that row would be.
+ */
+class ScrollToEnd {
+    var action by mutableStateOf<(() -> Unit)?>(null)
+    var inRow by mutableStateOf(false)
+}
+
+val LocalScrollToEnd = staticCompositionLocalOf<ScrollToEnd?> { null }
+
+/** The Mac's "Scroll to end" pill: a down chevron and the words, on the same surface as the agents pill. */
+@Composable
+fun ScrollToEndPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Candy.colors
+    val shape = RoundedCornerShape(Radius.md)
+    Row(
+        modifier.height(Pill.height).let { if (c.redesign) it.floating(shape) else it.clip(shape).background(c.popover).border(1.dp, c.border, shape) }
+            .clickable(role = Role.Button, onClickLabel = "Jump to the newest message", onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.ChevronDown, c.mutedForeground, 12.dp)
+        Txt("Scroll to end", CandyType.xs, c.secondaryLabel, maxLines = 1)
     }
 }
 
@@ -707,20 +741,11 @@ private fun Timeline(state: ThreadSession.State, host: TimelineHost, workingSinc
                 }
             }
         }
-        if (scrolledUp) {
-            // T3's scroll-to-bottom pill.
-            Row(
-                // In the pill row above the composer, square like the pills beside it.
-                Modifier.align(Alignment.BottomCenter).padding(bottom = Pill.gap + composerTop).height(Pill.height)
-                    .clip(RoundedCornerShape(Radius.md)).background(c.popover).border(1.dp, c.border, RoundedCornerShape(Radius.md))
-                    .clickable(role = Role.Button, onClickLabel = "Jump to the newest message") { scope.launch { listState.scrollToItem(0) } }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.ArrowDown, c.foreground, 14.dp)
-                Spacer(Modifier.width(6.dp))
-                Txt("Scroll to bottom", CandyType.xs, c.foreground)
-            }
+        val toEnd = LocalScrollToEnd.current
+        val jump: () -> Unit = remember(listState) { { scope.launch { listState.scrollToItem(0) } } }
+        LaunchedEffect(scrolledUp, toEnd) { toEnd?.action = if (scrolledUp) jump else null }
+        if (scrolledUp && toEnd?.inRow != true) {
+            ScrollToEndPill(jump, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp + Pill.inset, bottom = Pill.gap + composerTop))
         }
     }
 }
